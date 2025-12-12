@@ -16,11 +16,11 @@ class TestEngine {
 
         // Configuración del juego
         this.config = {
-            rangeRadius: 2,
+            rangeRadius: 1,
             rangePattern: RANGE_PATTERNS.DIAMOND,
             timeLimit: 30,
-            tileGap: 2,
-            handedness: 'right' // 'right' | 'left'
+            tileGap: 3,
+            handedness: 'left' // 'right' | 'left'
         };
 
         // UI Elements

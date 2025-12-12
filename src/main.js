@@ -369,7 +369,155 @@ function renderTeleportEffect(ctx) {
 }
 
 // ============================================
-// HUD - Nuevo Sistema de Ecuaciones
+// GESTURE INPUT SYSTEM (Radial Dial)
+// ============================================
+
+let dialState = {
+    active: false,
+    originX: 0,
+    originY: 0,
+    targetIndex: -1,
+    selectedNumber: -1
+};
+
+function handleDialStart(e, equationIndex, cardElement) {
+    if (dialState.active) return;
+
+    dialState.active = true;
+    dialState.targetIndex = equationIndex;
+    dialState.originX = e.clientX;
+    dialState.originY = e.clientY;
+    dialState.selectedNumber = -1;
+
+    // Visuals: Show Dial centered on pointer
+    const dial = document.getElementById('radial-dial');
+    if (dial) {
+        dial.style.left = e.clientX + 'px';
+        dial.style.top = e.clientY + 'px';
+        dial.classList.remove('hidden');
+        // Force reflow for transition
+        void dial.offsetWidth;
+        dial.classList.add('active');
+
+        // Reset segments
+        document.querySelectorAll('.dial-number').forEach(el => el.classList.remove('active'));
+    }
+
+    // Visuals: Select Card
+    const math = entityManager.getComponent(mathEntityId, 'Math');
+    if (math) math.selectEquation(equationIndex);
+    refreshHUD(); // Update selected state
+
+    // Attach Global Listeners
+    window.addEventListener('pointermove', handleDialMove);
+    window.addEventListener('pointerup', handleDialEnd);
+}
+
+function handleDialMove(e) {
+    if (!dialState.active) return;
+
+    const dx = e.clientX - dialState.originX;
+    const dy = e.clientY - dialState.originY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    // Update connector line
+    const connector = document.getElementById('dial-connector');
+    if (connector) {
+        const cx = 125;
+        const cy = 125;
+        connector.setAttribute('x1', cx);
+        connector.setAttribute('y1', cy);
+        connector.setAttribute('x2', cx + dx);
+        connector.setAttribute('y2', cy + dy);
+        connector.style.opacity = Math.min(1, dist / 50);
+    }
+
+    // Determine Number Selection - LEFT SIDE ARC LOGIC
+    // We mapped positions: i=0 at 240deg (Top-Left), i=9 at 120deg (Bottom-Left)
+    // Formula: angle = 240 - (i * (120/9))
+    // Inverse: i = (240 - angle) / (120 / 9)
+
+    // 1. Calculate Angle (0-360) where 0 is Right, 90 Down, etc.
+    let angle = Math.atan2(dy, dx) * (180 / Math.PI); // -180 to 180
+    if (angle < 0) angle += 360; // Normalize 0-360
+
+    // 2. Validate "Active Cone"
+    // Our target arc is roughly 120 deg to 240 deg.
+    // Let's allow a bit of buffer, say 100 to 260.
+    // If user is dragging to the RIGHT (e.g. angle < 90 or > 270), ignore/deselect.
+
+    // Simple check: is angle between 90 and 270? (The whole left hemisphere)
+    const inLeftHemisphere = (angle > 90 && angle < 270);
+
+    let index = -1;
+
+    if (dist > 30 && inLeftHemisphere) {
+        // Calculate raw index
+        const step = 120 / 9; // ~13.33 deg per number
+        // Clamp angle to our functional range [120, 240] for better snapping
+        let clampedAngle = Math.max(120, Math.min(240, angle));
+
+        let rawIndex = (240 - clampedAngle) / step;
+        index = Math.round(rawIndex);
+
+        // Safety Clamp
+        index = Math.max(0, Math.min(9, index));
+    } else {
+        // Too close to center or wrong side
+        index = -1;
+    }
+
+    if (index !== dialState.selectedNumber) {
+        dialState.selectedNumber = index;
+
+        // Highlight logic
+        const numbers = document.querySelectorAll('.dial-number');
+        numbers.forEach((el, i) => {
+            if (i === index) el.classList.add('active');
+            else el.classList.remove('active');
+
+            // Optional: Distance scaling or proximity effect could go here
+        });
+    }
+}
+
+function handleDialEnd(e) {
+    if (!dialState.active) return;
+
+    window.removeEventListener('pointermove', handleDialMove);
+    window.removeEventListener('pointerup', handleDialEnd);
+
+    const dial = document.getElementById('radial-dial');
+    if (dial) {
+        dial.classList.remove('active');
+        // Delay hiding to show fade out
+        setTimeout(() => {
+            if (!dialState.active) dial.classList.add('hidden');
+        }, 150);
+    }
+
+    // TRIGGER MATCH
+    if (dialState.selectedNumber !== -1) {
+        console.log('Math Match Attempt:', dialState.selectedNumber);
+
+        // Manually trigger handleResultClick logic
+        // We need to create a mock button or reuse logic
+        // Let's copy the logic from handleResultClick to here or refactor.
+        // For minimal invasiveness, we call handleResultClick
+        // We need a dummy element for visual effects (button)
+        // Pass the dial number element as the "btn"
+        const selectedEl = document.querySelector(`.dial-number[data-value="${dialState.selectedNumber}"]`);
+
+        // Refactor handleResultClick to accept any element or none?
+        // It uses btnElement for classList stuff.
+        handleResultClick(dialState.selectedNumber, selectedEl || document.body);
+    }
+
+    dialState.active = false;
+}
+
+// ============================================
+// HUD - Nuevo Sistema de Ecuaciones (Neon Combo Strike)
 // ============================================
 
 function createHUD() {
@@ -378,246 +526,599 @@ function createHUD() {
     const hud = document.createElement('div');
     hud.id = 'math-hud';
 
-    // Configuración inicial de mano
-    const handedness = testEngine.getConfig('handedness') || 'right';
-    if (handedness === 'left') hud.classList.add('hud-left');
-    else hud.classList.add('hud-right');
-
+    // Estructura Neon Combo
     hud.innerHTML = `
-        <div class="hud-side-panel">
-            <!-- Stats Minimizados -->
-            <div class="hud-stats-mini">
-                <span id="score">SCORE:0</span>
-                <span id="stats">✓0 ✗0</span>
-            </div>
-            
-            <!-- Timer Bar Vertical -->
-            <div class="timer-pixel-bar vertical">
-                <div id="timer-fill"></div>
-            </div>
+        <!-- Background Effects -->
+        <div class="speed-lines"></div>
+        <div class="combo-counter-bg" id="combo-bg"></div>
 
-            <!-- Stack de Ecuaciones -->
-            <div class="equations-stack" id="equations-container"></div>
-            
-            <!-- Separador Pixel -->
-            <div class="hud-separator"></div>
+        <!-- Header: Timer & Score -->
+        <div class="hud-header">
+            <div class="score-container">
+                <span class="label">PUNTOS</span>
+                <span id="score" class="value">0</span>
+            </div>
+            <div class="timer-container">
+                <div class="timer-bar">
+                    <div id="timer-fill"></div>
+                </div>
+            </div>
+        </div>
 
-            <!-- Keypad Numérico -->
-            <div class="results-keypad" id="results-container"></div>
+        <!-- Right Side: Bounty Cards (Equations) -->
+        <div class="bounty-track" id="equations-container">
+            <!-- Cards will be injected here -->
+        </div>
+        
+        <!-- Combo Display (Central/Dynamic) -->
+        <div class="combo-display" id="combo-display">
+            <span id="combo-text">COMBO</span>
+            <span id="combo-count">0</span>
         </div>
     `;
     container.appendChild(hud);
 
+    // Overlays
+    const vignette = document.createElement('div');
+    vignette.id = 'vignette-overlay';
+    container.appendChild(vignette);
+
+    const flash = document.createElement('div');
+    flash.id = 'flash-overlay';
+    container.appendChild(flash);
+
     injectHUDStyles();
 
-    // Listener para cambiar de mano dinámicamente
-    EventBus.on('config:changed', ({ key, value }) => {
-        if (key === 'handedness') {
-            const el = document.getElementById('math-hud');
-            if (el) {
-                el.classList.remove('hud-left', 'hud-right');
-                el.classList.add(value === 'left' ? 'hud-left' : 'hud-right');
-            }
-        }
-    });
+    // Generar Radial Dial (Oculto por defecto)
+    const dialContainer = document.createElement('div');
+    dialContainer.id = 'radial-dial';
+    dialContainer.className = 'radial-dial hidden';
+    dialContainer.innerHTML = `
+        <div class="dial-center"></div>
+        <div class="dial-track"></div>
+        <div class="dial-numbers">
+            ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n, i) => {
+        // Layout Concentrico Zig-Zag
+        // Indices Pares (0, 2...) -> Outer Ring
+        // Indices Impares (1, 3...) -> Inner Ring
 
-    // Generar Keypad Estático (1-9, 0)
-    const keypadContainer = hud.querySelector('#results-container');
-    if (keypadContainer) {
-        const numbers = [7, 8, 9, 4, 5, 6, 1, 2, 3, 0];
-        numbers.forEach(num => {
-            const btn = document.createElement('button');
-            btn.className = 'result-btn';
-            btn.textContent = num;
-            btn.dataset.value = num;
-            btn.addEventListener('click', (e) => handleResultClick(num, btn));
-            keypadContainer.appendChild(btn);
-        });
-    }
+        const isOuter = (i % 2 === 0);
+        const radius = isOuter ? 110 : 70;
+
+        // Distribución Angular
+        // Range: 240 deg (Top Left) to 120 deg (Bottom Left)
+        const angle = 240 - (i * (120 / 9));
+
+        return `<div class="dial-number" style="--angle:${angle}deg; --radius:${radius}px" data-value="${n}">${n}</div>`;
+    }).join('')}
+        </div>
+        <svg class="dial-svg-overlay">
+             <line id="dial-connector" x1="0" y1="0" x2="0" y2="0" stroke="var(--neon-lime)" stroke-width="2" />
+        </svg>
+    `;
+    hud.appendChild(dialContainer);
 }
 
 function handleResultClick(number, btnElement) {
     const math = entityManager.getComponent(mathEntityId, 'Math');
     if (!math) return;
 
-    // Feedback inmediato
     console.log('🎯 Keypad:', number);
 
     const matchResult = math.tryMatch(number);
 
     if (matchResult.correct) {
+        // Visual: Laser Beam
+        // Encontrar la carta que corresponde a la ecuación resuelta (la que estaba seleccionada o la que coincide)
+        // Nota: tryMatch ya "gastó" la ecuación y generó una nueva en el mismo slot. 
+        // Idealmente deberíamos saber el índice ANTES de tryMatch o math nos debería decir qué index fue.
+        // Como tryMatch usa selectedIndex, podemos usar eso.
+
+        // Pero tryMatch resetea selectedIndex a -1.
+        // Modificación rápida: Guardar índice antes de tryMatch o asumir que fue selectedIndex.
+        // Como tryMatch ya corrió, selectedIndex es -1.
+        // Sin embargo, podemos buscar la carta por data-index.
+        // PERO la ecuación ya cambió en el componente.
+        // Para efectos visuales, asumamos que disparamos a la carta que estaba seleccionada visualmente.
+        const selectedCard = document.querySelector('.equation-card.selected');
+
+        if (selectedCard) {
+            createLaserEffect(btnElement, selectedCard, () => {
+                // Callback post-laser si quisiéramos borrar la carta visualmente
+            });
+        }
+
+        // Screen Shake + Flash
+        document.body.classList.remove('shake-screen');
+        void document.body.offsetWidth;
+        document.body.classList.add('shake-screen');
+
+        if (matchResult.combo >= 5) {
+            const flash = document.getElementById('flash-overlay');
+            if (flash) {
+                flash.classList.remove('flask');
+                void flash.offsetWidth;
+                flash.classList.add('flask');
+            }
+        }
+
         // Correcto -> Teleport
         const targetPos = findClosestBlockWithNumber(number);
         if (targetPos) {
             teleportTo(targetPos);
         }
-        // Refrescar HUD (solo ecuaciones)
+
         refreshHUD();
         EventBus.emit('math:correct');
+
     } else if (math.selectedIndex < 0) {
-        // No hay ecuación seleccionada
         const equations = document.querySelectorAll('.equation-card');
         equations.forEach(eq => {
-            eq.classList.add('shake');
-            setTimeout(() => eq.classList.remove('shake'), 400);
+            gsap.to(eq, { x: "+=10", yoyo: true, repeat: 5, duration: 0.05 });
         });
     } else {
-        // Incorrecto
+        // Incorrecto -> Shatter Effect
+        triggerShatterEffect();
+
         btnElement.classList.add('wrong');
         const selectedCard = document.querySelector('.equation-card.selected');
-        if (selectedCard) selectedCard.classList.add('shake');
+        if (selectedCard) {
+            gsap.to(selectedCard, { x: "+=20", backgroundColor: "#ff0055", yoyo: true, repeat: 5, duration: 0.05 });
+        }
 
         setTimeout(() => {
             btnElement.classList.remove('wrong');
-            if (selectedCard) selectedCard.classList.remove('shake');
         }, 300);
         EventBus.emit('math:wrong');
+    }
+}
+
+// ============================================
+// FX Implementation
+// ============================================
+
+function createLaserEffect(startEl, endEl, onComplete) {
+    if (!startEl || !endEl) return;
+
+    const startRect = startEl.getBoundingClientRect();
+    const endRect = endEl.getBoundingClientRect();
+
+    const startX = startRect.left + startRect.width / 2;
+    const startY = startRect.top + startRect.height / 2;
+    const endX = endRect.left + endRect.width / 2;
+    const endY = endRect.top + endRect.height / 2;
+
+    // Crear elemento laser
+    const laser = document.createElement('div');
+    laser.style.position = 'fixed'; // Fixed para salir del flujo relativo
+    laser.style.top = '0';
+    laser.style.left = '0';
+    laser.style.width = '100%';
+    laser.style.height = '100%';
+    laser.style.pointerEvents = 'none';
+    laser.style.zIndex = '999';
+
+    // SVG Line
+    laser.innerHTML = `
+        <svg width="100%" height="100%">
+            <line x1="${startX}" y1="${startY}" x2="${startX}" y2="${startY}" 
+                  stroke="#ccff00" stroke-width="10" stroke-linecap="round" 
+                  style="filter: drop-shadow(0 0 10px #ccff00);">
+                <animate attributeName="x2" from="${startX}" to="${endX}" dur="0.1s" fill="freeze" />
+                <animate attributeName="y2" from="${startY}" to="${endY}" dur="0.1s" fill="freeze" />
+            </line>
+        </svg>
+    `;
+
+    document.body.appendChild(laser);
+
+    // Animar desaparición
+    gsap.to(laser, {
+        opacity: 0, duration: 0.2, delay: 0.1, onComplete: () => {
+            laser.remove();
+            if (onComplete) onComplete();
+        }
+    });
+
+    // Impacto en destino
+    const impact = document.createElement('div');
+    impact.style.position = 'fixed';
+    impact.style.left = (endX - 20) + 'px';
+    impact.style.top = (endY - 20) + 'px';
+    impact.style.width = '40px';
+    impact.style.height = '40px';
+    impact.style.background = '#fff';
+    impact.style.borderRadius = '50%';
+    impact.style.zIndex = '1000';
+    impact.style.pointerEvents = 'none';
+
+    document.body.appendChild(impact);
+    gsap.to(impact, { scale: 2, opacity: 0, duration: 0.2, delay: 0.1, onComplete: () => impact.remove() });
+}
+
+function triggerShatterEffect() {
+    // Simular rotura de pantalla con clip-path o CSS changes
+    const hud = document.getElementById('math-hud');
+
+    // Chromatic Aberration violenta
+    gsap.to(document.body, {
+        filter: "drop-shadow(-5px 0 0 #ff0055) drop-shadow(5px 0 0 #00ffff)",
+        duration: 0.05,
+        yoyo: true,
+        repeat: 3,
+        onComplete: () => {
+            document.body.style.filter = '';
+        }
+    });
+
+    // Tilt del HUD
+    if (hud) {
+        gsap.fromTo(hud,
+            { rotate: -2, scale: 1.02 },
+            { rotate: 0, scale: 1, duration: 0.5, ease: "elastic.out(1, 0.3)" }
+        );
     }
 }
 
 function injectHUDStyles() {
     const style = document.createElement('style');
     style.textContent = `
+        :root {
+            --neon-bg: #111111;
+            --neon-pink: #ff0055;
+            --neon-lime: #ccff00;
+            --neon-white: #ffffff;
+            --neon-gray: #333333;
+            --font-main: 'Impact', sans-serif;
+        }
+
         #math-hud {
             position: absolute;
-            top: 0; bottom: 0;
-            width: 140px;
+            top: 0; left: 0; right: 0; bottom: 0;
             pointer-events: none;
             z-index: 100;
             display: flex;
             flex-direction: column;
-            justify-content: flex-end; /* Alinear abajo para pulgar */
-            padding: 10px;
+            overflow: hidden;
+            font-family: var(--font-main);
         }
-        
-        /* Posicionamiento Lateral */
-        #math-hud.hud-right { right: 0; left: auto; align-items: flex-end; }
-        #math-hud.hud-left { left: 0; right: auto; align-items: flex-start; }
-        
+
         #math-hud * { pointer-events: auto; }
+
+        /* ---------- ERGONOMIC LAYOUT (LEFT/RIGHT) ---------- */
+
+        /* Default Right Handed */
+        #math-hud.hud-right .header-metrics {
+            top: 10px; left: 10px; /* Top Left (Reach Zone) */
+            align-items: flex-start;
+        }
+        #math-hud.hud-right .bounty-track {
+            right: 0; left: auto; /* Right Side (Thumb Zone) */
+            align-items: flex-end;
+            padding-right: 10px;
+        }
+        #math-hud.hud-right .input-dial-container {
+            justify-content: flex-end; /* Bottom Right (Thumb Zone) */
+            padding-right: 20px;
+        }
+        #math-hud.hud-right .equation-card {
+            transform: skewX(-15deg) translateX(100%);
+            border-right: none; /* Connect to screen edge */
+            border-radius: 4px 0 0 4px;
+        }
+
+        /* Left Handed Mirror */
+        #math-hud.hud-left .header-metrics {
+            top: 10px; right: 10px; /* Top Right (Reach Zone) */
+            align-items: flex-end;
+        }
+        #math-hud.hud-left .bounty-track {
+            left: 0; right: auto; /* Left Side (Thumb Zone) */
+            align-items: flex-start;
+            padding-left: 10px;
+        }
+        #math-hud.hud-left .input-dial-container {
+            justify-content: flex-start; /* Bottom Left (Thumb Zone) */
+            padding-left: 20px;
+        }
+        #math-hud.hud-left .equation-card {
+            transform: skewX(15deg) translateX(-100%);
+            border-left: none; /* Connect to screen edge */
+            border-radius: 0 4px 4px 0;
+            flex-direction: row-reverse; /* Flip text content too? maybe */
+        }
+        #math-hud.hud-left .input-dial {
+             transform: skewX(10deg);
+        }
+        #math-hud.hud-left .dial-btn .skew-fix {
+             transform: skewX(-10deg);
+        }
+
+        /* ---------------------------------------------------- */
         
-        .hud-side-panel {
-            background: rgba(45, 27, 46, 0.95);
-            border: 2px solid ${PALETTE.MID};
-            border-radius: 12px;
-            padding: 8px;
-            width: 100%;
-            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        /* Remove redundant layout for old keypad */
+        #math-hud.hud-right .input-dial-container,
+        #math-hud.hud-left .input-dial-container {
+             display: none;
+        }
+
+
+        /* HEADER */
+        .hud-header, .header-metrics {
+            position: absolute;
             display: flex;
             flex-direction: column;
-            gap: 8px;
-            pointer-events: auto;
+            gap: 5px;
         }
-
-        /* STATS */
-        .hud-stats-mini {
-            display: flex;
-            justify-content: space-between;
-            color: ${PALETTE.LIGHT};
-            font-family: monospace;
-            font-size: 9px;
-            font-weight: bold;
+        .score-container {
+            background: var(--neon-pink);
+            color: var(--neon-bg);
+            padding: 5px 15px;
+            transform: skewX(-15deg);
+            font-size: 14px;
+            display: inline-block;
+            border: 2px solid var(--neon-white);
         }
-
-        /* TIMER VERTICAL (Opcional, pero mejor horizontal fino arriba del panel) */
-        .timer-pixel-bar {
-            width: 100%;
-            height: 4px;
-            background: ${PALETTE.MID};
-            border: 1px solid ${PALETTE.DARK};
-            margin-bottom: 4px;
+        .score-container .value { font-size: 18px; font-weight: bold; margin-left: 5px; }
+        
+        .timer-container {
+            width: 200px;
+            height: 10px;
+            border: 2px solid var(--neon-bg);
+            background: var(--neon-gray);
+            transform: skewX(-15deg);
+            overflow: hidden;
         }
+        .timer-bar { width: 100%; height: 100%; }
         #timer-fill {
             height: 100%;
-            background: ${PALETTE.HIGHLIGHT};
             width: 100%;
+            background: var(--neon-lime);
+            box-shadow: 0 0 10px var(--neon-lime);
             transition: width 0.1s linear;
         }
-        #timer-fill.danger { background: ${PALETTE.ERROR}; }
 
-        /* EQUATIONS STACK */
-        .equations-stack {
-            display: flex;
-            flex-direction: column; /* Apiladas verticalmente */
-            gap: 6px;
+        /* BOUNTY CARDS (Stacked Equations - Vertical List) */
+        .bounty-track {
+            position: absolute;
+            top: 15%;
+            bottom: auto;
+            right: 10px;
+            width: 200px;
+            /* height: auto; */
+            display: flex; 
+            flex-direction: column;
+            gap: 10px; /* Space between cards */
+            perspective: 1000px;
+            pointer-events: none;
         }
+        
+        /* Modificadores de lado para el stack */
+        #math-hud.hud-left .bounty-track {
+            right: auto;
+            left: 10px;
+        }
+
         .equation-card {
-            background: ${PALETTE.MID};
-            border: 2px solid ${PALETTE.MID};
-            padding: 10px 4px;
-            text-align: center;
-            color: ${PALETTE.LIGHT};
-            font-family: monospace;
-            font-size: 16px; /* Más grande para legibilidad */
-            font-weight: bold;
-            cursor: pointer;
-            box-shadow: 0 4px 0 ${PALETTE.DARK};
-            border-radius: 4px;
-            transition: transform 0.1s;
-        }
-        .equation-card:active {
-            transform: translateY(4px);
-            box-shadow: 0 0 0 ${PALETTE.DARK};
-        }
-        .equation-card.selected {
-            background: ${PALETTE.LIGHT};
-            color: ${PALETTE.DARK};
-            border-color: ${PALETTE.LIGHT};
-            transform: scale(1.05);
-        }
-        .equation-card.shake {
-            animation: pixelShake 0.3s steps(3);
-            background: ${PALETTE.ERROR};
-        }
-
-        .hud-separator {
-            height: 2px;
-            background: ${PALETTE.MID};
-            margin: 4px 0;
-            border-bottom: 1px solid ${PALETTE.DARK};
-        }
-
-        /* KEYPAD GRID 3x3 + 1 */
-        .results-keypad {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 6px;
-        }
-        .result-btn {
+            background: var(--neon-bg);
+            border: 2px solid var(--neon-gray);
+            color: var(--neon-gray);
+            padding: 15px 10px;
             width: 100%;
-            aspect-ratio: 1; /* Cuadrados */
-            background: ${PALETTE.MID};
-            border: none;
-            box-shadow: 0 4px 0 ${PALETTE.DARK};
-            color: ${PALETTE.LIGHT};
-            font-family: monospace;
+            height: 60px; /* Smaller compact height */
+            display: flex;
+            align-items: center;
+            justify-content: center;
             font-size: 18px;
             font-weight: bold;
-            border-radius: 4px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+            transition: all 0.3s ease;
             cursor: pointer;
+            position: relative;
+            pointer-events: auto;
+            user-select: none;
+            
+            /* No more deck stacking transforms */
+            opacity: 0.8;
+            transform: scale(0.95);
+        }
+
+        /* Hover/Top effect */
+        .equation-card:hover {
+            border-color: var(--neon-lime);
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        .equation-card.selected {
+            background: var(--neon-pink);
+            color: var(--neon-bg);
+            border-color: var(--neon-white);
+            transform: scale(1.05) translateX(-10px) !important;
+            z-index: 10;
+        }
+
+        /* RADIAL DIAL Styles */
+        #radial-dial {
+            position: fixed;
+            top: 0; left: 0;
+            width: 250px;
+            height: 250px;
+            transform: translate(-50%, -50%) scale(0); /* Centered on mouse initially scale 0 */
+            pointer-events: none; /* Let clicks pass logic handles interaction */
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.1s;
+            opacity: 0;
+        }
+        
+        #radial-dial.active {
+            transform: translate(-50%, -50%) scale(1);
+            opacity: 1;
+        }
+        
+        .dial-track {
+            position: absolute;
+            width: 100%; height: 100%;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            background: radial-gradient(circle, rgba(0,0,0,0.8) 20%, transparent 70%);
+            box-shadow: 0 0 30px rgba(0,255,255,0.1);
+        }
+        
+        .dial-center {
+            position: absolute;
+            width: 20px; height: 20px;
+            background: var(--neon-pink);
+            border-radius: 50%;
+            box-shadow: 0 0 10px var(--neon-pink);
+            z-index: 2;
+        }
+        
+        .dial-numbers {
+            position: absolute;
+            width: 100%; height: 100%;
+        }
+        
+        .dial-number {
+            position: absolute;
+            top: 50%; left: 50%;
+            width: 40px; height: 40px;
+            margin-left: -20px; margin-top: -20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            color: var(--neon-lime);
+            text-shadow: 0 0 5px var(--neon-lime);
+            /* Trigonometry for positioning with Variable Radius */
+            transform: rotate(var(--angle)) translate(var(--radius)) rotate(calc(var(--angle) * -1));
+            background: rgba(0,0,0,0.7);
+            border: 1px solid var(--neon-lime);
+            border-radius: 50%;
+            transition: all 0.1s;
+        }
+        
+        .dial-number.active {
+            background: var(--neon-lime);
+            color: #000;
+            transform: rotate(var(--angle)) translate(calc(var(--radius) + 10px)) rotate(calc(var(--angle) * -1)) scale(1.3);
+            box-shadow: 0 0 20px var(--neon-lime);
+            z-index: 10;
+        }
+
+        .dial-number.wrong {
+            background: var(--neon-pink);
+            color: #fff;
+            transform: rotate(var(--angle)) translate(calc(var(--radius) + 10px)) rotate(calc(var(--angle) * -1)) scale(1.2);
+            box-shadow: 0 0 20px var(--neon-pink);
+            z-index: 10;
+            animation: shake 0.4s ease-in-out;
+        }
+
+        @keyframes shake {
+            0%, 100% { margin-left: -20px; }
+            25% { margin-left: -25px; }
+            75% { margin-left: -15px; }
+        }
+
+        .dial-svg-overlay {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            overflow: visible;
+            pointer-events: none;
+            z-index: 1;
+        }
+            font-family: var(--font-main);
+            font-size: 20px;
+            width: 45px;
+            height: 45px;
+            cursor: pointer;
+            transition: all 0.1s;
             display: flex;
             align-items: center;
             justify-content: center;
         }
-        .result-btn:active {
-            transform: translateY(4px);
-            box-shadow: 0 0 0;
+        .dial-btn .skew-fix { transform: skewX(10deg); display: block; }
+        
+        .dial-btn:active, .dial-btn.active {
+            background: var(--neon-lime);
+            color: var(--neon-bg);
+            transform: scale(0.95);
         }
-        .result-btn.wrong {
-            background: ${PALETTE.ERROR};
-            color: #fff;
+        .dial-btn.wrong {
+            background: var(--neon-pink) !important;
+            border-color: var(--neon-pink);
+            animation: shake 0.3s;
         }
-        /* El botón 0 (décimo hijo) centrado o ocupando más espacio */
-        .result-btn:last-child {
-            grid-column: 2; /* Centrar en columna del medio */
+
+        /* COMBO DISPLAY */
+        .combo-display {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%) skewX(-10deg);
+            text-align: center;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            mix-blend-mode: exclusion;
+        }
+        .combo-display.active { opacity: 1; }
+        
+        #combo-text {
+            display: block;
+            font-size: 20px;
+            color: var(--neon-lime);
+            letter-spacing: 2px;
+        }
+        #combo-count {
+            display: block;
+            font-size: 80px;
+            line-height: 1;
+            color: var(--neon-white);
+            text-shadow: 4px 4px 0 var(--neon-pink);
+        }
+
+        /* OVERLAYS & ANIMATIONS */
+        @keyframes slideInRight {
+            from { transform: skewX(-15deg) translateX(200%); }
+            to { transform: skewX(-15deg) translateX(0); }
         }
         
-        @keyframes pixelShake {
-            0% { transform: translateX(0); }
-            25% { transform: translateX(-4px); }
-            50% { transform: translateX(4px); }
-            75% { transform: translateX(-2px); }
-            100% { transform: translateX(0); }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+
+        .shake-screen {
+            animation: screenShake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes screenShake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+        
+        #flash-overlay {
+            position: absolute;
+            inset: 0;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            mix-blend-mode: overlay;
+        }
+        #flash-overlay.flash {
+            animation: flashAnim 0.1s ease-out;
+        }
+        @keyframes flashAnim {
+            0% { opacity: 0.5; }
+            100% { opacity: 0; }
         }
     `;
     document.head.appendChild(style);
@@ -630,62 +1131,119 @@ function renderEquationsHUD() {
     const container = document.getElementById('equations-container');
     if (!container) return;
 
+    // Detectar handedness actual para la dirección de la animación
+    const hud = document.getElementById('math-hud');
+    const isLeft = hud && hud.classList.contains('hud-left');
+
+    const currentCards = Array.from(container.children).map(c => c.textContent);
     container.innerHTML = '';
 
+    // Render stack (reversed visual order handled by CSS or flex-reverse, 
+    // but here we just append index-based)
     math.equations.forEach((eq, index) => {
         const card = document.createElement('div');
         const isSelected = index === math.selectedIndex;
         card.className = `equation-card${isSelected ? ' selected' : ''}`;
         card.dataset.index = index;
 
-        const text = document.createElement('span');
+        const textContent = `${eq.operand1} ${eq.operator} ${eq.operand2} = ?`;
+
+        const text = document.createElement('div');
         text.className = 'equation-text';
-        text.textContent = `${eq.operand1} ${eq.operator} ${eq.operand2} = ?`;
+        text.innerHTML = `
+            <span style="display:inline-block; transform:skewX(${isLeft ? -15 : 15}deg)">${eq.operand1}</span>
+            <span style="color:var(--neon-pink); display:inline-block; transform:skewX(${isLeft ? -15 : 15}deg)">${eq.operator}</span>
+            <span style="display:inline-block; transform:skewX(${isLeft ? -15 : 15}deg)">${eq.operand2}</span>
+        `;
         card.appendChild(text);
 
-        card.addEventListener('click', (e) => {
-            e.stopPropagation();
-            math.selectEquation(index);
-            console.log('📝 Ecuación seleccionada:', index, 'selectedIndex:', math.selectedIndex);
+        // INPUT LOGIC: Pointer Down starts the specific Dial interaction
+        card.addEventListener('pointerdown', (e) => {
+            e.preventDefault(); // Prevent scroll/selection
+            handleDialStart(e, index, card);
         });
+
         container.appendChild(card);
+
+        // Animación de entrada si es nueva
+        if (!currentCards.includes(textContent)) {
+            // Animar entrada "desde el mazo" (abajo o side)
+            gsap.fromTo(card,
+                { y: 50, opacity: 0, scale: 0.8 },
+                { y: 0, opacity: Math.max(0.2, 1 - index * 0.2), scale: 1 - index * 0.05, duration: 0.4, ease: "back.out(1.2)", delay: index * 0.05 }
+            );
+        }
     });
 }
-
-// renderResultsHUD eliminado (Keypad es estático)
 
 function updateHUD() {
     const math = entityManager.getComponent(mathEntityId, 'Math');
     if (!math) return;
 
-    // Actualizar timer
+    // Timer
     const timerFill = document.getElementById('timer-fill');
-    const percent = (math.timeRemaining / math.timeLimit) * 100;
     if (timerFill) {
+        const percent = (math.timeRemaining / math.timeLimit) * 100;
         timerFill.style.width = percent + '%';
-        timerFill.classList.remove('warning', 'danger');
-        if (percent < 20) timerFill.classList.add('danger');
-        else if (percent < 50) timerFill.classList.add('warning');
+        if (percent < 20) timerFill.style.boxShadow = '0 0 15px var(--neon-pink)';
+        else timerFill.style.boxShadow = '0 0 10px var(--neon-lime)';
+
+        timerFill.style.background = percent < 20 ? 'var(--neon-pink)' : 'var(--neon-lime)';
     }
 
-    // Actualizar stats
+    // Score
     const scoreEl = document.getElementById('score');
-    const statsEl = document.getElementById('stats');
-    if (scoreEl) scoreEl.textContent = `SCORE:${math.score}`;
-    if (statsEl) statsEl.textContent = `✓${math.correctCount} ✗${math.wrongCount}`;
+    if (scoreEl) {
+        // Simple count-up effect via text replacement (could be fancier)
+        scoreEl.textContent = math.score;
+    }
 
-    // Actualizar clases de ecuaciones
+    // COMBO
+    const comboDisplay = document.getElementById('combo-display');
+    const comboCount = document.getElementById('combo-count');
+    const comboText = document.getElementById('combo-text');
+
+    if (comboDisplay && math.combo > 0) {
+        comboDisplay.classList.add('active');
+        const currentVal = parseInt(comboCount.textContent);
+        if (currentVal !== math.combo) {
+            comboCount.textContent = math.combo;
+            // Pulse animation
+            gsap.fromTo(comboCount,
+                { scale: 1.5, color: '#fff' },
+                { scale: 1, color: math.multiplier > 1 ? 'var(--neon-pink)' : 'var(--neon-lime)', duration: 0.3, ease: 'back.out(2)' }
+            );
+
+            // Background flash opacity based on multiplier
+            const comboBg = document.getElementById('combo-bg');
+            if (comboBg) {
+                comboBg.style.opacity = Math.min(math.multiplier * 0.2, 0.8);
+            }
+        }
+
+        comboText.textContent = math.multiplier > 1 ? `COMBO x${math.multiplier}` : "COMBO";
+
+    } else if (comboDisplay) {
+        comboDisplay.classList.remove('active');
+        comboCount.textContent = 0;
+    }
+
+    // Vignette
+    const vignette = document.getElementById('vignette-overlay');
+    if (vignette) {
+        const lowTime = math.timeRemaining <= 10.0;
+        vignette.classList.toggle('active', lowTime);
+        if (lowTime) vignette.style.background = 'radial-gradient(circle, transparent 40%, rgba(255, 0, 85, 0.5) 100%)';
+    }
+
+    // Selection State
     const equationCards = document.querySelectorAll('.equation-card');
     equationCards.forEach((card, index) => {
         if (index === math.selectedIndex) card.classList.add('selected');
         else card.classList.remove('selected');
     });
-
-    // Actualizar Keypad (opcional, por si quieres deshabilitar botones)
-    // No hace nada por ahora porque es estático
 }
 
-// Bandera para saber si el HUD ya fue inicializado
 let hudInitialized = false;
 
 function initializeHUD() {
@@ -693,15 +1251,12 @@ function initializeHUD() {
     hudInitialized = true;
 
     renderEquationsHUD();
-    renderResultsHUD();
-    console.log('🎮 HUD inicializado');
+    console.log('🎮 HUD Neon inicializado');
 }
 
 function refreshHUD() {
-    // Recrear elementos del HUD (cuando hay cambios en ecuaciones/resultados)
     renderEquationsHUD();
-    renderResultsHUD();
-    console.log('🔄 HUD refrescado');
+    // Las animaciones en updateHUD se manejan por cambios de estado
 }
 
 // ============================================

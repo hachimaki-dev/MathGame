@@ -34,6 +34,13 @@ class MathComponent extends Component {
 
         // Callback para obtener números disponibles en rango
         this.availableNumbersProvider = null;
+
+        // Sistema de Combos
+        this.combo = 0;
+        this.maxCombo = 0;
+        this.multiplier = 1;
+        this.comboTimer = 0;
+        this.comboTimeLimit = 5.0; // Segundos para mantener el combo
     }
 
     /**
@@ -148,7 +155,20 @@ class MathComponent extends Component {
         if (eq.result === resultValue) {
             // ¡Correcto!
             this.correctCount++;
-            this.score += Math.ceil(this.timeRemaining * 10);
+
+            // Lógica de Combo
+            this.combo++;
+            this.comboTimer = this.comboTimeLimit;
+            if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+
+            // Calcular multiplicador
+            if (this.combo >= 10) this.multiplier = 3;
+            else if (this.combo >= 5) this.multiplier = 2;
+            else this.multiplier = 1;
+
+            // Score con multiplicador
+            const basePoints = Math.ceil(this.timeRemaining * 10);
+            this.score += basePoints * this.multiplier;
 
             // Reemplazar ecuación en el mismo slot
             this.equations[this.selectedIndex] = this.generateEquation();
@@ -156,11 +176,14 @@ class MathComponent extends Component {
             // Deseleccionar
             this.selectedIndex = -1;
 
-            return { correct: true, resultValue };
+            return { correct: true, resultValue, combo: this.combo, multiplier: this.multiplier };
         } else {
-            // Incorrecto
+            // Incorrecto - Romper Combo
             this.wrongCount++;
-            return { correct: false, resultValue };
+            this.combo = 0;
+            this.multiplier = 1;
+            this.comboTimer = 0;
+            return { correct: false, resultValue, combo: 0, multiplier: 1 };
         }
     }
 
@@ -170,9 +193,18 @@ class MathComponent extends Component {
     // ensureCorrectResults, addResult, update eliminados
 
     /**
-     * Update vacío (requerido por MathSystem)
+     * Update para timer de combo
      */
-    update(dt) { }
+    update(dt) {
+        if (this.combo > 0) {
+            this.comboTimer -= dt;
+            if (this.comboTimer <= 0) {
+                this.combo = 0;
+                this.multiplier = 1;
+                // Opcional: Emitir evento de combo perdido si fuera necesario
+            }
+        }
+    }
 
     /**
      * Obtiene string de ecuación
