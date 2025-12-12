@@ -1,7 +1,7 @@
 /**
  * MathSystem - Sistema de operaciones matemáticas
  * 
- * Genera operaciones, maneja timer, valida respuestas.
+ * Maneja timer y actualiza animaciones de MathComponent.
  */
 
 import System from '../ecs/System.js';
@@ -21,34 +21,17 @@ class MathSystem extends System {
             const math = this.getComponent(entityId, 'Math');
             if (!math) continue;
 
+            // Actualizar animaciones idle de resultados
+            math.update(dt);
+
             // Actualizar timer
             math.timeRemaining -= dt;
 
             // Tiempo agotado
             if (math.timeRemaining <= 0) {
-                math.skippedCount++;
-                math.generateNew();
+                math.timeRemaining = math.timeLimit;
                 EventBus.emit('math:timeout');
             }
-        }
-    }
-
-    /**
-     * Verifica si un número es la respuesta correcta
-     */
-    checkAnswer(entityId, selectedNumber) {
-        const math = this.getComponent(entityId, 'Math');
-        if (!math) return false;
-
-        if (selectedNumber === math.result) {
-            math.correctCount++;
-            math.generateNew();
-            EventBus.emit('math:correct', { answer: selectedNumber });
-            return true;
-        } else {
-            math.wrongCount++;
-            EventBus.emit('math:wrong', { answer: selectedNumber, correct: math.result });
-            return false;
         }
     }
 }

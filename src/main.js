@@ -38,19 +38,27 @@ const PLAYER_SPRITE = [
     [0, 0, 0, 0, 0, 4, 3, 3, 3, 3, 4, 0, 0, 0, 0, 0],
     [0, 0, 0, 0, 4, 3, 4, 3, 3, 4, 3, 4, 0, 0, 0, 0],
     [0, 0, 0, 0, 4, 3, 3, 3, 3, 3, 3, 4, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 4, 3, 3, 3, 3, 4, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 0, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 4, 3, 3, 3, 3, 4, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 4, 3, 3, 3, 3, 3, 3, 4, 0, 0, 0, 0],
-    [0, 0, 0, 4, 3, 3, 4, 4, 4, 4, 3, 3, 4, 0, 0, 0],
-    [0, 0, 0, 4, 3, 3, 3, 3, 3, 3, 3, 3, 4, 0, 0, 0],
     [0, 0, 0, 0, 4, 3, 3, 3, 3, 3, 3, 4, 0, 0, 0, 0],
     [0, 0, 0, 0, 4, 3, 3, 3, 3, 3, 3, 4, 0, 0, 0, 0],
-    [0, 0, 0, 0, 4, 3, 3, 0, 0, 3, 3, 4, 0, 0, 0, 0],
-    [0, 0, 0, 0, 4, 3, 3, 0, 0, 3, 3, 4, 0, 0, 0, 0],
-    [0, 0, 0, 0, 4, 2, 2, 0, 0, 2, 2, 4, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 4, 4, 0, 0, 4, 4, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 4, 5, 5, 5, 5, 4, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 4, 5, 2, 2, 5, 4, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 4, 5, 5, 5, 5, 4, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 4, 5, 5, 5, 5, 4, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 4, 2, 4, 4, 2, 4, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 4, 2, 4, 4, 2, 4, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 4, 2, 4, 4, 2, 4, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 4, 4, 0, 0, 4, 4, 0, 0, 0, 0, 0]
 ];
+
+// Paleta Retro 4 Colores
+const PALETTE = {
+    DARK: '#2d1b2e',       // Violeta Oscuro (Fondos, Sombras)
+    MID: '#574b67',        // Gris Violáceo (Bases UI)
+    LIGHT: '#d9a066',      // Dorado/Crema (Texto, Bordes)
+    HIGHLIGHT: '#9bc675',  // Verde GameBoy (Aciertos)
+    ERROR: '#b45252'       // Rojo Ladrillo (Errores)
+};
+
 
 // ============================================
 // Estado del juego
@@ -120,11 +128,13 @@ function createPlayer() {
 // Crear sistema de matemáticas
 // ============================================
 
-function createMathEntity() {
+function createMathEntity() { // Math System
     mathEntityId = entityManager.createEntity();
-    const math = new MathComponent();
-    math.initialize();
-    entityManager.addComponent(mathEntityId, math);
+    const mathComp = new MathComponent();
+    // Conectar sistema de números inteligentes
+    mathComp.setAvailableNumbersProvider(getAvailableNumbersInRange);
+    entityManager.addComponent(mathEntityId, mathComp);
+    mathComp.initialize();
 }
 
 // ============================================
@@ -165,28 +175,39 @@ function findClosestBlockWithNumber(number) {
     return closest;
 }
 
-// ============================================
-// Seleccionar respuesta
-// ============================================
 
-function selectAnswer(number) {
-    const math = entityManager.getComponent(mathEntityId, 'Math');
-    if (!math) return;
 
-    if (number === math.result) {
-        const targetPos = findClosestBlockWithNumber(number);
-        if (targetPos) {
-            teleportTo(targetPos);
-            math.correctCount++;
-            math.score += Math.ceil(math.timeRemaining * 10);
+/**
+ * Obtiene todos los números únicos disponibles dentro del rango de salto
+ */
+function getAvailableNumbersInRange() {
+    const playerPos = entityManager.getComponent(playerId, 'IsoPosition');
+    const playerRange = entityManager.getComponent(playerId, 'Range');
+    if (!playerPos || !playerRange) return [];
+
+    const blocks = entityManager.query('NumberBlock', 'IsoPosition');
+    const available = new Set();
+
+    for (const blockId of blocks) {
+        const blockPos = entityManager.getComponent(blockId, 'IsoPosition');
+        const numberBlock = entityManager.getComponent(blockId, 'NumberBlock');
+
+        if (!blockPos || !numberBlock) continue;
+
+        // Si está en rango
+        if (playerRange.isInRange(
+            playerPos.gridX, playerPos.gridY, playerPos.gridZ,
+            blockPos.gridX, blockPos.gridY, blockPos.gridZ
+        )) {
+            // Y no es el bloque donde ya estoy parado (distancia > 0)
+            const dx = blockPos.gridX - playerPos.gridX;
+            const dy = blockPos.gridY - playerPos.gridY;
+            if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
+                available.add(numberBlock.number);
+            }
         }
-        math.generateNew();
-        EventBus.emit('math:correct');
-    } else {
-        math.wrongCount++;
-        math.score = Math.max(0, math.score - 50);
-        EventBus.emit('math:wrong');
     }
+    return Array.from(available);
 }
 
 // ============================================
@@ -348,40 +369,31 @@ function renderTeleportEffect(ctx) {
 }
 
 // ============================================
-// HUD
+// HUD - Nuevo Sistema de Ecuaciones
 // ============================================
 
 function createHUD() {
     const container = document.getElementById('game-container');
 
-    const topPanel = document.createElement('div');
-    topPanel.id = 'math-hud';
-    topPanel.innerHTML = `
-        <div class="equation-display">
-            <span id="equation">? + ? = ?</span>
+    const hud = document.createElement('div');
+    hud.id = 'math-hud';
+    hud.innerHTML = `
+        <div class="hud-top">
+            <div class="hud-stats-pixel">
+                <span id="score">SCORE:0</span>
+                <span id="stats">✓0 ✗0</span>
+            </div>
+            <div class="timer-pixel-bar">
+                <div id="timer-fill"></div>
+            </div>
         </div>
-        <div class="timer-bar">
-            <div id="timer-fill"></div>
-            <span id="timer-text">30s</span>
-        </div>
-        <div class="options-row">
-            <button class="answer-btn" data-num="0">0</button>
-            <button class="answer-btn" data-num="1">1</button>
-            <button class="answer-btn" data-num="2">2</button>
-            <button class="answer-btn" data-num="3">3</button>
-        </div>
-        <div class="stats-row">
-            <span id="score">🏆 0</span>
-            <span id="stats">✓0 ✗0</span>
+        
+        <div class="hud-bottom">
+            <div class="equations-container" id="equations-container"></div>
+            <div class="results-keypad" id="results-container"></div>
         </div>
     `;
-    container.appendChild(topPanel);
-
-    topPanel.querySelectorAll('.answer-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            selectAnswer(parseInt(btn.dataset.num));
-        });
-    });
+    container.appendChild(hud);
 
     injectHUDStyles();
 }
@@ -391,117 +403,271 @@ function injectHUDStyles() {
     style.textContent = `
         #math-hud {
             position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            background: linear-gradient(180deg, rgba(20,8,35,0.98) 0%, rgba(20,8,35,0.85) 100%);
-            padding: 10px;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            pointer-events: none;
             z-index: 100;
-            border-bottom: 3px solid #9b4dca;
         }
-        .equation-display {
-            text-align: center;
-            margin-bottom: 8px;
+        #math-hud * { pointer-events: auto; }
+        
+        /* TOP BAR (INFO) */
+        .hud-top {
+            padding: 8px;
+            background: ${PALETTE.DARK};
+            border-bottom: 2px solid ${PALETTE.MID};
         }
-        #equation {
-            font-family: 'Courier New', monospace;
-            font-size: 28px;
-            font-weight: bold;
-            color: #fff;
-            text-shadow: 0 0 15px #9b4dca, 0 0 30px #6b2d8a;
+        .hud-stats-pixel {
+            display: flex;
+            justify-content: space-between;
+            color: ${PALETTE.LIGHT};
+            font-family: monospace;
+            font-size: 10px;
+            margin-bottom: 4px;
+            letter-spacing: 1px;
         }
-        .timer-bar {
-            position: relative;
+        .timer-pixel-bar {
             width: 100%;
-            height: 8px;
-            background: #1a0a2e;
-            border-radius: 4px;
-            margin-bottom: 10px;
-            overflow: hidden;
+            height: 4px;
+            background: ${PALETTE.MID};
+            border: 1px solid ${PALETTE.DARK};
         }
         #timer-fill {
             height: 100%;
+            background: ${PALETTE.HIGHLIGHT};
             width: 100%;
-            background: linear-gradient(90deg, #00ff88, #00cc6a);
-            transition: width 0.1s linear;
-            border-radius: 4px;
+            transition: width 0.1s steps(10);
         }
-        #timer-fill.warning { background: linear-gradient(90deg, #ffcc00, #ff9900); }
-        #timer-fill.danger { background: linear-gradient(90deg, #ff4444, #cc0000); }
-        #timer-text {
-            position: absolute;
-            right: 5px;
-            top: -2px;
-            font-size: 10px;
-            color: #fff;
-            font-family: monospace;
-        }
-        .options-row {
+        #timer-fill.danger { background: ${PALETTE.ERROR}; }
+
+        /* BOTTOM AREA (INTERACTION) */
+        .hud-bottom {
+            background: ${PALETTE.DARK};
+            padding: 8px 8px 16px 8px;
+            border-top: 4px solid ${PALETTE.MID};
+            box-shadow: 0 -4px 0 rgba(0,0,0,0.2);
             display: flex;
-            justify-content: center;
-            gap: 12px;
-            margin-bottom: 8px;
+            flex-direction: column;
+            gap: 10px;
         }
-        .answer-btn {
-            width: 50px;
-            height: 50px;
-            border-radius: 12px;
-            border: 3px solid #6b2d8a;
-            background: linear-gradient(180deg, #3d1a5c 0%, #2a1040 100%);
-            color: #fff;
-            font-size: 24px;
-            font-weight: bold;
+
+        /* EQUATIONS */
+        .equations-container {
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            padding-bottom: 4px;
+        }
+        .equation-card {
+            flex: 1;
+            background: ${PALETTE.MID};
+            border: 2px solid ${PALETTE.MID};
+            padding: 8px 4px;
+            text-align: center;
+            color: ${PALETTE.LIGHT};
+            font-family: monospace;
+            font-size: 14px;
             cursor: pointer;
-            transition: all 0.1s;
-            font-family: 'Courier New', monospace;
-            box-shadow: 0 4px 0 #1a0a2e;
+            box-shadow: 0 4px 0 ${PALETTE.DARK};
+            transition: transform 0.1s;
         }
-        .answer-btn:hover {
-            transform: translateY(-2px);
-            background: linear-gradient(180deg, #6b2d8a 0%, #4a2070 100%);
-            box-shadow: 0 6px 0 #1a0a2e, 0 0 20px rgba(155, 77, 202, 0.5);
+        .equation-card:active {
+            transform: translateY(4px);
+            box-shadow: 0 0 0 ${PALETTE.DARK};
         }
-        .answer-btn:active {
-            transform: translateY(2px);
-            box-shadow: 0 2px 0 #1a0a2e;
+        .equation-card.selected {
+            background: ${PALETTE.LIGHT};
+            color: ${PALETTE.DARK};
+            border-color: ${PALETTE.LIGHT};
         }
-        .stats-row {
-            display: flex;
-            justify-content: space-between;
-            font-size: 12px;
-            color: #9b4dca;
+        .equation-card.shake {
+            animation: pixelShake 0.3s steps(3);
+            background: ${PALETTE.ERROR};
+            color: ${PALETTE.LIGHT};
+        }
+
+        /* KEYPAD (RESULTS) */
+        .results-keypad {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+        }
+        .result-btn {
+            position: relative; /* Fixed grid */
+            width: 100%;
+            height: 48px;
+            background: ${PALETTE.MID};
+            border: 2px solid ${PALETTE.LIGHT};
+            color: ${PALETTE.LIGHT};
             font-family: monospace;
+            font-size: 20px;
+            font-weight: bold;
+            box-shadow: 0 4px 0 ${PALETTE.DARK};
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .result-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 0 0 ${PALETTE.DARK};
+        }
+        .result-btn.wrong {
+            background: ${PALETTE.ERROR};
+            color: white;
+            border-color: ${PALETTE.ERROR};
+        }
+
+        @keyframes pixelShake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-4px); }
+            75% { transform: translateX(4px); }
         }
     `;
     document.head.appendChild(style);
+}
+
+function renderEquationsHUD() {
+    const math = entityManager.getComponent(mathEntityId, 'Math');
+    if (!math) return;
+
+    const container = document.getElementById('equations-container');
+    if (!container) return;
+
+    container.innerHTML = '';
+
+    math.equations.forEach((eq, index) => {
+        const card = document.createElement('div');
+        const isSelected = index === math.selectedIndex;
+        card.className = `equation-card${isSelected ? ' selected' : ''}`;
+        card.dataset.index = index;
+
+        const text = document.createElement('span');
+        text.className = 'equation-text';
+        text.textContent = `${eq.operand1} ${eq.operator} ${eq.operand2} = ?`;
+        card.appendChild(text);
+
+        card.addEventListener('click', (e) => {
+            e.stopPropagation();
+            math.selectEquation(index);
+            console.log('📝 Ecuación seleccionada:', index, 'selectedIndex:', math.selectedIndex);
+        });
+
+        container.appendChild(card);
+    });
+}
+
+function renderResultsHUD() {
+    const math = entityManager.getComponent(mathEntityId, 'Math');
+    if (!math) return;
+
+    const container = document.getElementById('results-container');
+    if (!container) return;
+
+    container.innerHTML = '';
+
+    // Calcular posiciones base
+    const containerWidth = 220;
+    const btnSize = 44;
+    // Limpiar y recrear resultados
+    container.innerHTML = '';
+
+    math.floatingResults.forEach((result, index) => {
+        const btn = document.createElement('button');
+        btn.className = 'result-btn';
+        btn.textContent = result.value;
+
+        // Listener con lógica de juego
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            console.log('🎯 Resultado clickeado:', result.value, 'selectedIndex:', math.selectedIndex);
+            const matchResult = math.tryMatch(result.value);
+            console.log('📊 Resultado match:', matchResult);
+
+            if (matchResult.correct) {
+                // ¡Correcto! Teletransporte
+                const targetPos = findClosestBlockWithNumber(result.value);
+                if (targetPos) {
+                    teleportTo(targetPos);
+                }
+                // Refrescar HUD para mostrar nueva ecuación
+                refreshHUD();
+                EventBus.emit('math:correct');
+            } else if (math.selectedIndex < 0) {
+                // No hay ecuación seleccionada - feedback visual
+                btn.style.opacity = '0.5';
+                setTimeout(() => { btn.style.opacity = '1'; }, 200);
+            } else {
+                // Incorrecto
+                btn.classList.add('wrong');
+                const selectedCard = document.querySelector('.equation-card.selected');
+                if (selectedCard) selectedCard.classList.add('shake');
+                setTimeout(() => {
+                    btn.classList.remove('wrong');
+                    if (selectedCard) selectedCard.classList.remove('shake');
+                }, 300);
+                EventBus.emit('math:wrong');
+            }
+        });
+
+        container.appendChild(btn);
+    });
 }
 
 function updateHUD() {
     const math = entityManager.getComponent(mathEntityId, 'Math');
     if (!math) return;
 
-    document.getElementById('equation').textContent = math.getCurrentString();
-
+    // Actualizar timer
     const timerFill = document.getElementById('timer-fill');
-    const timerText = document.getElementById('timer-text');
     const percent = (math.timeRemaining / math.timeLimit) * 100;
-    timerFill.style.width = percent + '%';
-    timerText.textContent = Math.ceil(math.timeRemaining) + 's';
+    if (timerFill) {
+        timerFill.style.width = percent + '%';
+        timerFill.classList.remove('warning', 'danger');
+        if (percent < 20) timerFill.classList.add('danger');
+        else if (percent < 50) timerFill.classList.add('warning');
+    }
 
-    timerFill.classList.remove('warning', 'danger');
-    if (percent < 20) timerFill.classList.add('danger');
-    else if (percent < 50) timerFill.classList.add('warning');
+    // Actualizar stats
+    const scoreEl = document.getElementById('score');
+    const statsEl = document.getElementById('stats');
+    if (scoreEl) scoreEl.textContent = `SCORE:${math.score}`;
+    if (statsEl) statsEl.textContent = `✓${math.correctCount} ✗${math.wrongCount}`;
 
-    const buttons = document.querySelectorAll('.answer-btn');
-    math.options.forEach((num, i) => {
-        if (buttons[i]) {
-            buttons[i].textContent = num;
-            buttons[i].dataset.num = num;
-        }
+    // Actualizar clases de ecuaciones
+    const equationCards = document.querySelectorAll('.equation-card');
+    equationCards.forEach((card, index) => {
+        if (index === math.selectedIndex) card.classList.add('selected');
+        else card.classList.remove('selected');
     });
 
-    document.getElementById('score').textContent = `🏆 ${math.score}`;
-    document.getElementById('stats').textContent = `✓${math.correctCount} ✗${math.wrongCount}`;
+    // Actualizar Keypad (Sin movimiento absoluto, solo contenido por si acaso)
+    const resultBtns = document.querySelectorAll('.result-btn');
+    math.floatingResults.forEach((result, index) => {
+        if (resultBtns[index]) {
+            resultBtns[index].textContent = result.value;
+        }
+    });
+}
+
+// Bandera para saber si el HUD ya fue inicializado
+let hudInitialized = false;
+
+function initializeHUD() {
+    if (hudInitialized) return;
+    hudInitialized = true;
+
+    renderEquationsHUD();
+    renderResultsHUD();
+    console.log('🎮 HUD inicializado');
+}
+
+function refreshHUD() {
+    // Recrear elementos del HUD (cuando hay cambios en ecuaciones/resultados)
+    renderEquationsHUD();
+    renderResultsHUD();
+    console.log('🔄 HUD refrescado');
 }
 
 // ============================================
@@ -511,9 +677,13 @@ function updateHUD() {
 EventBus.on('game:render', (canvasManager) => {
     const ctx = canvasManager.ctx;
 
+    // Inicializar HUD una sola vez
+    initializeHUD();
+
     renderDungeon(ctx);
+    renderPlayerCursor(ctx); // Cursor del jugador
     renderRange(ctx);
-    renderTeleportEffect(ctx);  // Efecto de teletransporte
+    renderTeleportEffect(ctx);
     updateHUD();
 });
 
@@ -553,15 +723,73 @@ function renderDungeon(ctx) {
             blockPos.gridX, blockPos.gridY, 0
         );
 
-        const color = inRange ? '#6b2d8a' : '#3d1a5c';
-        drawIsoTile(ctx, finalX, finalY, color, true);
+        // Feedback Visual Mejorado
+        let tileY = finalY;
+        let color = '#3d1a5c';
+        let numColor = '#888';
 
-        // Número (más pequeño)
-        ctx.fillStyle = inRange ? '#fff' : '#888';
-        ctx.font = inRange ? 'bold 7px monospace' : '6px monospace';
+        if (inRange) {
+            color = '#6b2d8a';
+            numColor = '#fff';
+
+            // Animación "Alive": Flotar suavemente
+            const floatOffset = Math.sin((Date.now() / 300) + blockPos.gridX * 0.5 + blockPos.gridY * 0.5) * 3;
+            tileY += floatOffset;
+        }
+
+        // Highlight si cuadra con la ecuación seleccionada
+        const math = entityManager.getComponent(mathEntityId, 'Math');
+        if (math && math.selectedIndex >= 0) {
+            const eq = math.equations[math.selectedIndex];
+            if (eq && eq.result === numberBlock.number && inRange) {
+                color = '#00ff88'; // VERDE GLOW
+                numColor = '#000';
+                // Flecha flotante encima (simple rendering)
+                ctx.fillStyle = '#00ff88';
+                ctx.beginPath();
+                ctx.moveTo(finalX, tileY - 25);
+                ctx.lineTo(finalX - 4, tileY - 35);
+                ctx.lineTo(finalX + 4, tileY - 35);
+                ctx.fill();
+            }
+        }
+
+        drawIsoTile(ctx, finalX, tileY, color, true);
+
+        // Número
+        ctx.fillStyle = numColor;
+        ctx.font = inRange ? 'bold 8px monospace' : '6px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(numberBlock.number.toString(), finalX, finalY + 2);
+        ctx.fillText(numberBlock.number.toString(), finalX, tileY + 2);
     }
+}
+
+function renderPlayerCursor(ctx) {
+    const playerPos = entityManager.getComponent(playerId, 'IsoPosition');
+    if (!playerPos) return;
+
+    const screenPos = isoRenderSystem.gridToScreen(playerPos.gridX, playerPos.gridY, 0);
+    const finalX = screenPos.x + isoRenderSystem.cameraX;
+    const finalY = screenPos.y + isoRenderSystem.cameraY;
+
+    // Dibujar cursor pulsante
+    const pulse = (Math.sin(Date.now() / 150) + 1) * 0.5; // 0 a 1 rápido
+    const alpha = 0.3 + pulse * 0.4;
+
+    // Rombo debajo del jugador
+    const gap = testEngine.getConfig('tileGap') || 2;
+    const halfW = 12 - gap + 2;
+    const halfH = 6 - (gap / 2) + 1;
+
+    ctx.strokeStyle = `rgba(0, 255, 136, ${alpha})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(finalX, finalY - halfH);
+    ctx.lineTo(finalX + halfW, finalY);
+    ctx.lineTo(finalX, finalY + halfH);
+    ctx.lineTo(finalX - halfW, finalY);
+    ctx.closePath();
+    ctx.stroke();
 }
 
 function drawIsoTile(ctx, x, y, color, hasNumber) {
