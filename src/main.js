@@ -29,6 +29,10 @@ import TestEngine from './testing/TestEngine.js';
 // Rendering
 import { getColor } from './rendering/Palette.js';
 
+// Audio
+import SoundManager from './audio/SoundManager.js';
+import WavExporter from './audio/WavExporter.js';
+
 // ============================================
 // Sprite del jugador
 // ============================================
@@ -71,6 +75,9 @@ const entityManager = new EntityManager();
 let playerId;
 let mathEntityId;
 let dungeonData;
+
+// Timer warning sound state
+let lastTimerWarningThreshold = 30;
 
 // ============================================
 // Sistemas
@@ -265,6 +272,8 @@ function updateTeleportAnimation(dt) {
             if (teleportState.timer >= 0.25) {
                 teleportState.phase = 'flash';
                 teleportState.timer = 0;
+                // Sound: Flash/warp
+                SoundManager.play('teleport_flash');
             }
             break;
 
@@ -383,11 +392,17 @@ let dialState = {
 function handleDialStart(e, equationIndex, cardElement) {
     if (dialState.active) return;
 
+    // Resume audio context on first interaction
+    SoundManager.resume();
+
     dialState.active = true;
     dialState.targetIndex = equationIndex;
     dialState.originX = e.clientX;
     dialState.originY = e.clientY;
     dialState.selectedNumber = -1;
+
+    // Sound: Dial opening
+    SoundManager.play('ui_dial_open');
 
     // Visuals: Show Dial centered on pointer
     const dial = document.getElementById('radial-dial');
@@ -470,6 +485,11 @@ function handleDialMove(e) {
     if (index !== dialState.selectedNumber) {
         dialState.selectedNumber = index;
 
+        // Sound: Number hover (only when selecting a new number)
+        if (index >= 0) {
+            SoundManager.playWithPitch('ui_dial_hover', index); // Higher pitch for higher numbers
+        }
+
         // Highlight logic
         const numbers = document.querySelectorAll('.dial-number');
         numbers.forEach((el, i) => {
@@ -500,6 +520,9 @@ function handleDialEnd(e) {
     if (dialState.selectedNumber !== -1) {
         console.log('Math Match Attempt:', dialState.selectedNumber);
 
+        // Sound: Confirm selection
+        SoundManager.play('ui_dial_confirm');
+
         // Manually trigger handleResultClick logic
         // We need to create a mock button or reuse logic
         // Let's copy the logic from handleResultClick to here or refactor.
@@ -511,6 +534,9 @@ function handleDialEnd(e) {
         // Refactor handleResultClick to accept any element or none?
         // It uses btnElement for classList stuff.
         handleResultClick(dialState.selectedNumber, selectedEl || document.body);
+    } else {
+        // Sound: Cancelled without selection
+        SoundManager.play('ui_cancel');
     }
 
     dialState.active = false;
@@ -648,6 +674,14 @@ function handleResultClick(number, btnElement) {
             teleportTo(targetPos);
         }
 
+        // Emit combo events for sounds
+        if (matchResult.combo > 1) {
+            EventBus.emit('combo:up');
+        }
+        if (matchResult.multiplier > 1 && matchResult.combo === 5 || matchResult.combo === 10) {
+            EventBus.emit('combo:multiplier');
+        }
+
         refreshHUD();
         EventBus.emit('math:correct');
 
@@ -659,6 +693,11 @@ function handleResultClick(number, btnElement) {
     } else {
         // Incorrecto -> Shatter Effect
         triggerShatterEffect();
+
+        // Emit combo break if there was a combo
+        if (matchResult.combo === 0) {
+            EventBus.emit('combo:break');
+        }
 
         btnElement.classList.add('wrong');
         const selectedCard = document.querySelector('.equation-card.selected');
@@ -733,12 +772,19 @@ function createLaserEffect(startEl, endEl, onComplete) {
     impact.style.pointerEvents = 'none';
 
     document.body.appendChild(impact);
+
+    // Sound: Laser hit
+    SoundManager.play('laser_hit');
+
     gsap.to(impact, { scale: 2, opacity: 0, duration: 0.2, delay: 0.1, onComplete: () => impact.remove() });
 }
 
 function triggerShatterEffect() {
     // Simular rotura de pantalla con clip-path o CSS changes
     const hud = document.getElementById('math-hud');
+
+    // Sound: Impact shake
+    SoundManager.play('impact_shake');
 
     // Chromatic Aberration violenta
     gsap.to(document.body, {
@@ -1189,6 +1235,21 @@ function updateHUD() {
         else timerFill.style.boxShadow = '0 0 10px var(--neon-lime)';
 
         timerFill.style.background = percent < 20 ? 'var(--neon-pink)' : 'var(--neon-lime)';
+
+        // Timer warning sounds at thresholds
+        const currentTime = Math.ceil(math.timeRemaining);
+        if (currentTime <= 10 && currentTime < lastTimerWarningThreshold) {
+            if (currentTime <= 5) {
+                SoundManager.play('timer_critical');
+            } else {
+                SoundManager.play('timer_warning');
+            }
+            lastTimerWarningThreshold = currentTime;
+        }
+        // Reset threshold when timer resets
+        if (math.timeRemaining >= math.timeLimit - 1) {
+            lastTimerWarningThreshold = 30;
+        }
     }
 
     // Score
@@ -1447,6 +1508,9 @@ EventBus.on('config:changed', ({ key, value }) => {
 document.addEventListener('DOMContentLoaded', () => {
     console.log('🏰 MATH DUNGEON');
 
+    // Initialize audio system
+    SoundManager.init();
+
     generateDungeon();
     createPlayer();
     createMathEntity();
@@ -1457,4 +1521,5 @@ document.addEventListener('DOMContentLoaded', () => {
     console.log('✅ Resuelve ecuaciones para explorar el dungeon!');
 });
 
-window.DEBUG = { game, canvas, entityManager, testEngine, dungeonData };
+// Export for debugging (SoundManager for testing sounds)
+window.DEBUG = { game, canvas, entityManager, testEngine, dungeonData, SoundManager, WavExporter };
