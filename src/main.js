@@ -377,25 +377,102 @@ function createHUD() {
 
     const hud = document.createElement('div');
     hud.id = 'math-hud';
+
+    // Configuración inicial de mano
+    const handedness = testEngine.getConfig('handedness') || 'right';
+    if (handedness === 'left') hud.classList.add('hud-left');
+    else hud.classList.add('hud-right');
+
     hud.innerHTML = `
-        <div class="hud-top">
-            <div class="hud-stats-pixel">
+        <div class="hud-side-panel">
+            <!-- Stats Minimizados -->
+            <div class="hud-stats-mini">
                 <span id="score">SCORE:0</span>
                 <span id="stats">✓0 ✗0</span>
             </div>
-            <div class="timer-pixel-bar">
+            
+            <!-- Timer Bar Vertical -->
+            <div class="timer-pixel-bar vertical">
                 <div id="timer-fill"></div>
             </div>
-        </div>
-        
-        <div class="hud-bottom">
-            <div class="equations-container" id="equations-container"></div>
+
+            <!-- Stack de Ecuaciones -->
+            <div class="equations-stack" id="equations-container"></div>
+            
+            <!-- Separador Pixel -->
+            <div class="hud-separator"></div>
+
+            <!-- Keypad Numérico -->
             <div class="results-keypad" id="results-container"></div>
         </div>
     `;
     container.appendChild(hud);
 
     injectHUDStyles();
+
+    // Listener para cambiar de mano dinámicamente
+    EventBus.on('config:changed', ({ key, value }) => {
+        if (key === 'handedness') {
+            const el = document.getElementById('math-hud');
+            if (el) {
+                el.classList.remove('hud-left', 'hud-right');
+                el.classList.add(value === 'left' ? 'hud-left' : 'hud-right');
+            }
+        }
+    });
+
+    // Generar Keypad Estático (1-9, 0)
+    const keypadContainer = hud.querySelector('#results-container');
+    if (keypadContainer) {
+        const numbers = [7, 8, 9, 4, 5, 6, 1, 2, 3, 0];
+        numbers.forEach(num => {
+            const btn = document.createElement('button');
+            btn.className = 'result-btn';
+            btn.textContent = num;
+            btn.dataset.value = num;
+            btn.addEventListener('click', (e) => handleResultClick(num, btn));
+            keypadContainer.appendChild(btn);
+        });
+    }
+}
+
+function handleResultClick(number, btnElement) {
+    const math = entityManager.getComponent(mathEntityId, 'Math');
+    if (!math) return;
+
+    // Feedback inmediato
+    console.log('🎯 Keypad:', number);
+
+    const matchResult = math.tryMatch(number);
+
+    if (matchResult.correct) {
+        // Correcto -> Teleport
+        const targetPos = findClosestBlockWithNumber(number);
+        if (targetPos) {
+            teleportTo(targetPos);
+        }
+        // Refrescar HUD (solo ecuaciones)
+        refreshHUD();
+        EventBus.emit('math:correct');
+    } else if (math.selectedIndex < 0) {
+        // No hay ecuación seleccionada
+        const equations = document.querySelectorAll('.equation-card');
+        equations.forEach(eq => {
+            eq.classList.add('shake');
+            setTimeout(() => eq.classList.remove('shake'), 400);
+        });
+    } else {
+        // Incorrecto
+        btnElement.classList.add('wrong');
+        const selectedCard = document.querySelector('.equation-card.selected');
+        if (selectedCard) selectedCard.classList.add('shake');
+
+        setTimeout(() => {
+            btnElement.classList.remove('wrong');
+            if (selectedCard) selectedCard.classList.remove('shake');
+        }, 300);
+        EventBus.emit('math:wrong');
+    }
 }
 
 function injectHUDStyles() {
@@ -403,73 +480,79 @@ function injectHUDStyles() {
     style.textContent = `
         #math-hud {
             position: absolute;
-            top: 0; left: 0; right: 0; bottom: 0;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
+            top: 0; bottom: 0;
+            width: 140px;
             pointer-events: none;
             z-index: 100;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end; /* Alinear abajo para pulgar */
+            padding: 10px;
         }
+        
+        /* Posicionamiento Lateral */
+        #math-hud.hud-right { right: 0; left: auto; align-items: flex-end; }
+        #math-hud.hud-left { left: 0; right: auto; align-items: flex-start; }
+        
         #math-hud * { pointer-events: auto; }
         
-        /* TOP BAR (INFO) */
-        .hud-top {
+        .hud-side-panel {
+            background: rgba(45, 27, 46, 0.95);
+            border: 2px solid ${PALETTE.MID};
+            border-radius: 12px;
             padding: 8px;
-            background: ${PALETTE.DARK};
-            border-bottom: 2px solid ${PALETTE.MID};
+            width: 100%;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: auto;
         }
-        .hud-stats-pixel {
+
+        /* STATS */
+        .hud-stats-mini {
             display: flex;
             justify-content: space-between;
             color: ${PALETTE.LIGHT};
             font-family: monospace;
-            font-size: 10px;
-            margin-bottom: 4px;
-            letter-spacing: 1px;
+            font-size: 9px;
+            font-weight: bold;
         }
+
+        /* TIMER VERTICAL (Opcional, pero mejor horizontal fino arriba del panel) */
         .timer-pixel-bar {
             width: 100%;
             height: 4px;
             background: ${PALETTE.MID};
             border: 1px solid ${PALETTE.DARK};
+            margin-bottom: 4px;
         }
         #timer-fill {
             height: 100%;
             background: ${PALETTE.HIGHLIGHT};
             width: 100%;
-            transition: width 0.1s steps(10);
+            transition: width 0.1s linear;
         }
         #timer-fill.danger { background: ${PALETTE.ERROR}; }
 
-        /* BOTTOM AREA (INTERACTION) */
-        .hud-bottom {
-            background: ${PALETTE.DARK};
-            padding: 8px 8px 16px 8px;
-            border-top: 4px solid ${PALETTE.MID};
-            box-shadow: 0 -4px 0 rgba(0,0,0,0.2);
+        /* EQUATIONS STACK */
+        .equations-stack {
             display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-
-        /* EQUATIONS */
-        .equations-container {
-            display: flex;
-            gap: 8px;
-            overflow-x: auto;
-            padding-bottom: 4px;
+            flex-direction: column; /* Apiladas verticalmente */
+            gap: 6px;
         }
         .equation-card {
-            flex: 1;
             background: ${PALETTE.MID};
             border: 2px solid ${PALETTE.MID};
-            padding: 8px 4px;
+            padding: 10px 4px;
             text-align: center;
             color: ${PALETTE.LIGHT};
             font-family: monospace;
-            font-size: 14px;
+            font-size: 16px; /* Más grande para legibilidad */
+            font-weight: bold;
             cursor: pointer;
             box-shadow: 0 4px 0 ${PALETTE.DARK};
+            border-radius: 4px;
             transition: transform 0.1s;
         }
         .equation-card:active {
@@ -480,30 +563,37 @@ function injectHUDStyles() {
             background: ${PALETTE.LIGHT};
             color: ${PALETTE.DARK};
             border-color: ${PALETTE.LIGHT};
+            transform: scale(1.05);
         }
         .equation-card.shake {
             animation: pixelShake 0.3s steps(3);
             background: ${PALETTE.ERROR};
-            color: ${PALETTE.LIGHT};
         }
 
-        /* KEYPAD (RESULTS) */
+        .hud-separator {
+            height: 2px;
+            background: ${PALETTE.MID};
+            margin: 4px 0;
+            border-bottom: 1px solid ${PALETTE.DARK};
+        }
+
+        /* KEYPAD GRID 3x3 + 1 */
         .results-keypad {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 8px;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
         }
         .result-btn {
-            position: relative; /* Fixed grid */
             width: 100%;
-            height: 48px;
+            aspect-ratio: 1; /* Cuadrados */
             background: ${PALETTE.MID};
-            border: 2px solid ${PALETTE.LIGHT};
+            border: none;
+            box-shadow: 0 4px 0 ${PALETTE.DARK};
             color: ${PALETTE.LIGHT};
             font-family: monospace;
-            font-size: 20px;
+            font-size: 18px;
             font-weight: bold;
-            box-shadow: 0 4px 0 ${PALETTE.DARK};
+            border-radius: 4px;
             cursor: pointer;
             display: flex;
             align-items: center;
@@ -511,18 +601,23 @@ function injectHUDStyles() {
         }
         .result-btn:active {
             transform: translateY(4px);
-            box-shadow: 0 0 0 ${PALETTE.DARK};
+            box-shadow: 0 0 0;
         }
         .result-btn.wrong {
             background: ${PALETTE.ERROR};
-            color: white;
-            border-color: ${PALETTE.ERROR};
+            color: #fff;
         }
-
+        /* El botón 0 (décimo hijo) centrado o ocupando más espacio */
+        .result-btn:last-child {
+            grid-column: 2; /* Centrar en columna del medio */
+        }
+        
         @keyframes pixelShake {
-            0%, 100% { transform: translateX(0); }
+            0% { transform: translateX(0); }
             25% { transform: translateX(-4px); }
-            75% { transform: translateX(4px); }
+            50% { transform: translateX(4px); }
+            75% { transform: translateX(-2px); }
+            100% { transform: translateX(0); }
         }
     `;
     document.head.appendChild(style);
@@ -553,67 +648,11 @@ function renderEquationsHUD() {
             math.selectEquation(index);
             console.log('📝 Ecuación seleccionada:', index, 'selectedIndex:', math.selectedIndex);
         });
-
         container.appendChild(card);
     });
 }
 
-function renderResultsHUD() {
-    const math = entityManager.getComponent(mathEntityId, 'Math');
-    if (!math) return;
-
-    const container = document.getElementById('results-container');
-    if (!container) return;
-
-    container.innerHTML = '';
-
-    // Calcular posiciones base
-    const containerWidth = 220;
-    const btnSize = 44;
-    // Limpiar y recrear resultados
-    container.innerHTML = '';
-
-    math.floatingResults.forEach((result, index) => {
-        const btn = document.createElement('button');
-        btn.className = 'result-btn';
-        btn.textContent = result.value;
-
-        // Listener con lógica de juego
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            console.log('🎯 Resultado clickeado:', result.value, 'selectedIndex:', math.selectedIndex);
-            const matchResult = math.tryMatch(result.value);
-            console.log('📊 Resultado match:', matchResult);
-
-            if (matchResult.correct) {
-                // ¡Correcto! Teletransporte
-                const targetPos = findClosestBlockWithNumber(result.value);
-                if (targetPos) {
-                    teleportTo(targetPos);
-                }
-                // Refrescar HUD para mostrar nueva ecuación
-                refreshHUD();
-                EventBus.emit('math:correct');
-            } else if (math.selectedIndex < 0) {
-                // No hay ecuación seleccionada - feedback visual
-                btn.style.opacity = '0.5';
-                setTimeout(() => { btn.style.opacity = '1'; }, 200);
-            } else {
-                // Incorrecto
-                btn.classList.add('wrong');
-                const selectedCard = document.querySelector('.equation-card.selected');
-                if (selectedCard) selectedCard.classList.add('shake');
-                setTimeout(() => {
-                    btn.classList.remove('wrong');
-                    if (selectedCard) selectedCard.classList.remove('shake');
-                }, 300);
-                EventBus.emit('math:wrong');
-            }
-        });
-
-        container.appendChild(btn);
-    });
-}
+// renderResultsHUD eliminado (Keypad es estático)
 
 function updateHUD() {
     const math = entityManager.getComponent(mathEntityId, 'Math');
@@ -642,13 +681,8 @@ function updateHUD() {
         else card.classList.remove('selected');
     });
 
-    // Actualizar Keypad (Sin movimiento absoluto, solo contenido por si acaso)
-    const resultBtns = document.querySelectorAll('.result-btn');
-    math.floatingResults.forEach((result, index) => {
-        if (resultBtns[index]) {
-            resultBtns[index].textContent = result.value;
-        }
-    });
+    // Actualizar Keypad (opcional, por si quieres deshabilitar botones)
+    // No hace nada por ahora porque es estático
 }
 
 // Bandera para saber si el HUD ya fue inicializado
@@ -737,22 +771,7 @@ function renderDungeon(ctx) {
             tileY += floatOffset;
         }
 
-        // Highlight si cuadra con la ecuación seleccionada
-        const math = entityManager.getComponent(mathEntityId, 'Math');
-        if (math && math.selectedIndex >= 0) {
-            const eq = math.equations[math.selectedIndex];
-            if (eq && eq.result === numberBlock.number && inRange) {
-                color = '#00ff88'; // VERDE GLOW
-                numColor = '#000';
-                // Flecha flotante encima (simple rendering)
-                ctx.fillStyle = '#00ff88';
-                ctx.beginPath();
-                ctx.moveTo(finalX, tileY - 25);
-                ctx.lineTo(finalX - 4, tileY - 35);
-                ctx.lineTo(finalX + 4, tileY - 35);
-                ctx.fill();
-            }
-        }
+
 
         drawIsoTile(ctx, finalX, tileY, color, true);
 

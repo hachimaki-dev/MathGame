@@ -19,7 +19,8 @@ class TestEngine {
             rangeRadius: 2,
             rangePattern: RANGE_PATTERNS.DIAMOND,
             timeLimit: 30,
-            tileGap: 2  // Espacio entre tiles
+            tileGap: 2,
+            handedness: 'right' // 'right' | 'left'
         };
 
         // UI Elements
@@ -154,6 +155,14 @@ class TestEngine {
                 </div>
             </div>
             
+            <div class="config-section">
+                <label>Mano Dominante</label>
+                <div class="config-row">
+                    <button class="config-btn hand-btn active" data-hand="right">Diestro</button>
+                    <button class="config-btn hand-btn" data-hand="left">Zurdo</button>
+                </div>
+            </div>
+
             <div class="test-menu-list"></div>
         `;
         container.appendChild(this.menuPanel);
@@ -177,6 +186,18 @@ class TestEngine {
             btn.addEventListener('click', () => {
                 const action = btn.dataset.action;
                 this.handleConfigAction(action);
+            });
+        });
+
+        // Handedness buttons
+        this.menuPanel.querySelectorAll('.hand-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const hand = btn.dataset.hand;
+                this.setConfig('handedness', hand);
+
+                // Update active state visual
+                this.menuPanel.querySelectorAll('.hand-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
             });
         });
 
@@ -215,7 +236,14 @@ class TestEngine {
         document.getElementById('radius-value').textContent = this.config.rangeRadius;
         document.getElementById('time-value').textContent = this.config.timeLimit + 's';
         document.getElementById('gap-value').textContent = this.config.tileGap;
+        document.getElementById('gap-value').textContent = this.config.tileGap;
         document.getElementById('pattern-select').value = this.config.rangePattern;
+
+        // Update hand buttons state
+        this.menuPanel.querySelectorAll('.hand-btn').forEach(btn => {
+            if (btn.dataset.hand === this.config.handedness) btn.classList.add('active');
+            else btn.classList.remove('active');
+        });
     }
 
     toggleMenu() {
@@ -341,6 +369,15 @@ class TestEngine {
             .config-btn:hover {
                 background: #6b2d8a;
                 transform: scale(1.1);
+            }
+            .hand-btn {
+                width: auto;
+                padding: 0 10px;
+                font-size: 12px;
+            }
+            .hand-btn.active {
+                background: #6b2d8a;
+                border-color: #fff;
             }
             #pattern-select {
                 width: 100%;

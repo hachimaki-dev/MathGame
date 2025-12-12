@@ -17,9 +17,8 @@ class MathComponent extends Component {
         this.equations = [];
         this.maxEquations = 3;
 
-        // Resultados flotantes (8 opciones para grid 4x2)
-        this.floatingResults = [];
-        this.maxResults = 8;
+        // Resultados siempre son 0-9 (Keypad fijo)
+        // this.floatingResults ya no es necesario
 
         // Ecuación seleccionada actualmente (-1 = ninguna)
         this.selectedIndex = -1;
@@ -51,7 +50,8 @@ class MathComponent extends Component {
         }
 
         // Generar resultados
-        this.refreshResults();
+        // No necesitamos generar resultados flotantes dinámicos
+        // this.refreshResults();
         this.timeRemaining = this.timeLimit;
     }
 
@@ -114,34 +114,7 @@ class MathComponent extends Component {
      * Regenera todos los resultados flotantes asegurando que
      * los correctos estén incluidos
      */
-    refreshResults() {
-        const results = new Set();
-
-        // Agregar resultados correctos de todas las ecuaciones
-        this.equations.forEach(eq => {
-            results.add(eq.result);
-        });
-
-        // Completar con números aleatorios
-        while (results.size < this.maxResults) {
-            results.add(Math.floor(Math.random() * 10));
-        }
-
-        // Crear objetos con posición y animación
-        this.floatingResults = Array.from(results).map((num, i) => ({
-            value: num,
-            id: Date.now() + Math.random() + i,
-            // Posición en grilla
-            col: i % 4,
-            row: Math.floor(i / 4),
-            // Offset para animación idle
-            offsetX: 0,
-            offsetY: 0,
-            phase: Math.random() * Math.PI * 2,
-            speed: 0.8 + Math.random() * 0.4,
-            amplitude: 2 + Math.random() * 2
-        }));
-    }
+    // refreshResults eliminado (Keypad fijo)
 
     /**
      * Selecciona una ecuación
@@ -180,12 +153,6 @@ class MathComponent extends Component {
             // Reemplazar ecuación en el mismo slot
             this.equations[this.selectedIndex] = this.generateEquation();
 
-            // Remover resultado usado y regenerar
-            this.floatingResults = this.floatingResults.filter(r => r.value !== resultValue);
-
-            // Asegurar que tenemos los resultados correctos
-            this.ensureCorrectResults();
-
             // Deseleccionar
             this.selectedIndex = -1;
 
@@ -200,54 +167,12 @@ class MathComponent extends Component {
     /**
      * Asegura que los resultados correctos estén disponibles
      */
-    ensureCorrectResults() {
-        const neededResults = new Set(this.equations.map(eq => eq.result));
-        const availableResults = new Set(this.floatingResults.map(r => r.value));
-
-        // Agregar los que faltan
-        neededResults.forEach(r => {
-            if (!availableResults.has(r)) {
-                this.addResult(r);
-            }
-        });
-
-        // Completar hasta maxResults
-        while (this.floatingResults.length < this.maxResults) {
-            const num = Math.floor(Math.random() * 10);
-            if (!this.floatingResults.find(r => r.value === num)) {
-                this.addResult(num);
-            }
-        }
-    }
+    // ensureCorrectResults, addResult, update eliminados
 
     /**
-     * Agrega un resultado flotante
+     * Update vacío (requerido por MathSystem)
      */
-    addResult(value) {
-        const i = this.floatingResults.length;
-        this.floatingResults.push({
-            value: value,
-            id: Date.now() + Math.random(),
-            col: i % 4,
-            row: Math.floor(i / 4),
-            offsetX: 0,
-            offsetY: 0,
-            phase: Math.random() * Math.PI * 2,
-            speed: 0.8 + Math.random() * 0.4,
-            amplitude: 2 + Math.random() * 2
-        });
-    }
-
-    /**
-     * Actualiza animaciones idle
-     */
-    update(dt) {
-        this.floatingResults.forEach(r => {
-            r.phase += r.speed * dt;
-            r.offsetX = Math.sin(r.phase) * r.amplitude;
-            r.offsetY = Math.cos(r.phase * 0.7) * r.amplitude * 0.5;
-        });
-    }
+    update(dt) { }
 
     /**
      * Obtiene string de ecuación
