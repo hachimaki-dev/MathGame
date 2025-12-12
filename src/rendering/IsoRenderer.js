@@ -14,11 +14,11 @@
  * Configuración del renderizado isométrico
  */
 export const ISO_CONFIG = {
-    TILE_WIDTH: 16,      // Ancho del tile en píxeles
-    TILE_HEIGHT: 8,      // Alto del tile (mitad del ancho para 2:1)
-    TILE_DEPTH: 16,      // Profundidad visual del tile (para paredes)
-    ORIGIN_X: 120,       // Origen X en pantalla (centro del canvas 240px)
-    ORIGIN_Y: 40         // Origen Y en pantalla (arriba para ver más mapa)
+    TILE_WIDTH: 24,      // Ancho del tile en píxeles (aumentado)
+    TILE_HEIGHT: 12,     // Alto del tile (mitad del ancho para 2:1)
+    TILE_DEPTH: 20,      // Profundidad visual del tile
+    ORIGIN_X: 120,       // Origen X en pantalla
+    ORIGIN_Y: 60         // Origen Y ajustado
 };
 
 /**

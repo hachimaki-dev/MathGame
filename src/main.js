@@ -16,7 +16,7 @@ import IsoPositionComponent from './components/IsoPositionComponent.js';
 import SpriteComponent from './components/SpriteComponent.js';
 import NumberBlockComponent from './components/NumberBlockComponent.js';
 import MathComponent from './components/MathComponent.js';
-import RangeComponent from './components/RangeComponent.js';
+import RangeComponent, { RANGE_PATTERNS } from './components/RangeComponent.js';
 
 // Systems
 import IsoRenderSystem from './systems/IsoRenderSystem.js';
@@ -109,8 +109,8 @@ function createPlayer() {
 
     const startPos = dungeonData.playerStart;
     entityManager.addComponent(playerId, new IsoPositionComponent(startPos.x, startPos.y, 0));
-    entityManager.addComponent(playerId, new SpriteComponent(PLAYER_SPRITE, -8, -20));
-    entityManager.addComponent(playerId, new RangeComponent(3));
+    entityManager.addComponent(playerId, new SpriteComponent(PLAYER_SPRITE, -8, -24));
+    entityManager.addComponent(playerId, new RangeComponent(testEngine.getConfig('rangeRadius'), testEngine.getConfig('rangePattern')));
 
     isoRenderSystem.setFollowTarget(playerId);
     console.log('🎭 Jugador en:', startPos.x, startPos.y);
@@ -407,7 +407,7 @@ function renderDungeon(ctx) {
         const color = inRange ? '#6b2d8a' : '#3d1a5c';
         drawIsoTile(ctx, finalX, finalY, color, true);
 
-        // Número
+        // Número (más pequeño)
         ctx.fillStyle = inRange ? '#fff' : '#888';
         ctx.font = inRange ? 'bold 7px monospace' : '6px monospace';
         ctx.textAlign = 'center';
@@ -416,8 +416,10 @@ function renderDungeon(ctx) {
 }
 
 function drawIsoTile(ctx, x, y, color, hasNumber) {
-    const halfW = 8;
-    const halfH = 4;
+    // Gap configurable desde testEngine
+    const gap = testEngine.getConfig('tileGap') || 2;
+    const halfW = 12 - gap;  // Con separación
+    const halfH = 6 - (gap / 2);
 
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -429,8 +431,8 @@ function drawIsoTile(ctx, x, y, color, hasNumber) {
     ctx.fill();
 
     if (hasNumber) {
-        ctx.strokeStyle = 'rgba(155,77,202,0.5)';
-        ctx.lineWidth = 0.5;
+        ctx.strokeStyle = 'rgba(155,77,202,0.4)';
+        ctx.lineWidth = 1;
         ctx.stroke();
     }
 }
@@ -447,7 +449,7 @@ function renderRange(ctx) {
     ctx.strokeStyle = 'rgba(155, 77, 202, 0.3)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(finalX, finalY, playerRange.radius * 14, playerRange.radius * 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(finalX, finalY, playerRange.radius * 20, playerRange.radius * 10, 0, 0, Math.PI * 2);
     ctx.stroke();
 }
 
@@ -465,6 +467,25 @@ EventBus.on('math:timeout', () => {
 
 EventBus.on('game:update', (dt) => {
     testEngine.update(dt);
+});
+
+// Listener de cambios de configuración
+EventBus.on('config:changed', ({ key, value }) => {
+    const playerRange = entityManager.getComponent(playerId, 'Range');
+    const math = entityManager.getComponent(mathEntityId, 'Math');
+
+    switch (key) {
+        case 'rangeRadius':
+            if (playerRange) playerRange.setRadius(value);
+            break;
+        case 'rangePattern':
+            if (playerRange) playerRange.setPattern(value);
+            break;
+        case 'timeLimit':
+            if (math) math.timeLimit = value;
+            break;
+    }
+    console.log('⚙️ Config:', key, '=', value);
 });
 
 // ============================================

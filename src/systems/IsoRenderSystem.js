@@ -45,7 +45,7 @@ class IsoRenderSystem extends System {
      */
     gridToScreen(gridX, gridY, gridZ, offsetX = 0, offsetY = 0) {
         const x = (gridX - gridY) * (ISO_CONFIG.TILE_WIDTH / 2) + offsetX;
-        const y = (gridX + gridY) * (ISO_CONFIG.TILE_HEIGHT / 2) - gridZ * 10 + offsetY;
+        const y = (gridX + gridY) * (ISO_CONFIG.TILE_HEIGHT / 2) - gridZ * ISO_CONFIG.TILE_DEPTH + offsetY;
         return { x, y };
     }
 

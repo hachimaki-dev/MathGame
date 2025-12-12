@@ -1,11 +1,11 @@
 /**
- * TestEngine - Motor de tests para el juego
+ * TestEngine - Motor de tests y configuración
  * 
- * Permite registrar y ejecutar tests automáticos.
- * Incluye UI con menú FAB.
+ * Incluye panel de configuración para ajustar parámetros del juego.
  */
 
 import EventBus from '../core/EventBus.js';
+import { RANGE_PATTERNS } from '../components/RangeComponent.js';
 
 class TestEngine {
     constructor() {
@@ -13,6 +13,14 @@ class TestEngine {
         this.currentTest = null;
         this.isRunning = false;
         this.isPaused = false;
+
+        // Configuración del juego
+        this.config = {
+            rangeRadius: 2,
+            rangePattern: RANGE_PATTERNS.DIAMOND,
+            timeLimit: 30,
+            tileGap: 2  // Espacio entre tiles
+        };
 
         // UI Elements
         this.fabButton = null;
@@ -22,49 +30,38 @@ class TestEngine {
         this.createUI();
     }
 
-    /**
-     * Registra un test
-     * @param {string} name - Nombre del test
-     * @param {Object} test - Objeto con métodos start, update, stop
-     */
+    // Getters para config
+    getConfig(key) {
+        return this.config[key];
+    }
+
+    setConfig(key, value) {
+        this.config[key] = value;
+        EventBus.emit('config:changed', { key, value });
+    }
+
     register(name, test) {
         this.tests.set(name, test);
         this.updateMenu();
     }
 
-    /**
-     * Ejecuta un test
-     * @param {string} name - Nombre del test
-     */
     run(name) {
         if (this.currentTest) {
             this.stop();
         }
 
         const test = this.tests.get(name);
-        if (!test) {
-            console.error(`Test "${name}" no encontrado`);
-            return;
-        }
+        if (!test) return;
 
         this.currentTest = { name, instance: test };
         this.isRunning = true;
         this.isPaused = false;
 
-        // Llamar start del test
-        if (test.start) {
-            test.start();
-        }
-
+        if (test.start) test.start();
         this.updateStatus(`Running: ${name}`);
         this.closeMenu();
-
-        EventBus.emit('test:start', { name });
     }
 
-    /**
-     * Pausa el test actual
-     */
     pause() {
         if (this.currentTest && this.isRunning) {
             this.isPaused = !this.isPaused;
@@ -72,15 +69,9 @@ class TestEngine {
         }
     }
 
-    /**
-     * Detiene el test actual
-     */
     stop() {
         if (this.currentTest) {
-            if (this.currentTest.instance.stop) {
-                this.currentTest.instance.stop();
-            }
-            EventBus.emit('test:stop', { name: this.currentTest.name });
+            if (this.currentTest.instance.stop) this.currentTest.instance.stop();
             this.currentTest = null;
         }
         this.isRunning = false;
@@ -88,9 +79,6 @@ class TestEngine {
         this.updateStatus('Stopped');
     }
 
-    /**
-     * Actualiza el test (llamar desde game loop)
-     */
     update(dt) {
         if (this.isRunning && !this.isPaused && this.currentTest) {
             if (this.currentTest.instance.update) {
@@ -104,32 +92,69 @@ class TestEngine {
     // ========================================
 
     createUI() {
-        // Contenedor principal
         const container = document.getElementById('game-container');
         if (!container) return;
 
         // FAB Button
         this.fabButton = document.createElement('button');
         this.fabButton.id = 'test-fab';
-        this.fabButton.innerHTML = '🧪';
-        this.fabButton.title = 'Tests';
+        this.fabButton.innerHTML = '⚙️';
+        this.fabButton.title = 'Config';
         this.fabButton.addEventListener('click', () => this.toggleMenu());
         container.appendChild(this.fabButton);
 
-        // Menu Panel
+        // Menu Panel con configuración
         this.menuPanel = document.createElement('div');
         this.menuPanel.id = 'test-menu';
         this.menuPanel.className = 'hidden';
         this.menuPanel.innerHTML = `
             <div class="test-menu-header">
-                <span>🧪 Tests</span>
-                <button class="close-btn" onclick="this.parentElement.parentElement.classList.add('hidden')">×</button>
+                <span>⚙️ Config</span>
+                <button class="close-btn">×</button>
             </div>
+            
+            <div class="config-section">
+                <label>Radio de Alcance</label>
+                <div class="config-row">
+                    <button class="config-btn" data-action="radius-down">−</button>
+                    <span id="radius-value">2</span>
+                    <button class="config-btn" data-action="radius-up">+</button>
+                </div>
+            </div>
+            
+            <div class="config-section">
+                <label>Patrón de Radio</label>
+                <select id="pattern-select">
+                    <option value="diamond">◇ Diamante</option>
+                    <option value="square">□ Cuadrado</option>
+                    <option value="cross">+ Cruz</option>
+                    <option value="star">✦ Estrella</option>
+                    <option value="rect_h">▭ Rect. Horizontal</option>
+                    <option value="rect_v">▯ Rect. Vertical</option>
+                    <option value="tri_up">△ Triángulo Arriba</option>
+                    <option value="tri_down">▽ Triángulo Abajo</option>
+                </select>
+            </div>
+            
+            <div class="config-section">
+                <label>Tiempo por Operación</label>
+                <div class="config-row">
+                    <button class="config-btn" data-action="time-down">−</button>
+                    <span id="time-value">30s</span>
+                    <button class="config-btn" data-action="time-up">+</button>
+                </div>
+            </div>
+            
+            <div class="config-section">
+                <label>Espacio entre Tiles</label>
+                <div class="config-row">
+                    <button class="config-btn" data-action="gap-down">−</button>
+                    <span id="gap-value">2</span>
+                    <button class="config-btn" data-action="gap-up">+</button>
+                </div>
+            </div>
+            
             <div class="test-menu-list"></div>
-            <div class="test-menu-controls">
-                <button id="test-pause-btn">⏸️ Pause</button>
-                <button id="test-stop-btn">⏹️ Stop</button>
-            </div>
         `;
         container.appendChild(this.menuPanel);
 
@@ -139,16 +164,65 @@ class TestEngine {
         this.statusPanel.className = 'hidden';
         container.appendChild(this.statusPanel);
 
-        // Event listeners
-        this.menuPanel.querySelector('#test-pause-btn').addEventListener('click', () => this.pause());
-        this.menuPanel.querySelector('#test-stop-btn').addEventListener('click', () => this.stop());
-
-        // Agregar estilos
+        this.bindConfigEvents();
         this.injectStyles();
+    }
+
+    bindConfigEvents() {
+        // Close button
+        this.menuPanel.querySelector('.close-btn').addEventListener('click', () => this.closeMenu());
+
+        // Config buttons
+        this.menuPanel.querySelectorAll('.config-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const action = btn.dataset.action;
+                this.handleConfigAction(action);
+            });
+        });
+
+        // Pattern select
+        this.menuPanel.querySelector('#pattern-select').addEventListener('change', (e) => {
+            this.setConfig('rangePattern', e.target.value);
+            this.updateConfigUI();
+        });
+    }
+
+    handleConfigAction(action) {
+        switch (action) {
+            case 'radius-up':
+                this.setConfig('rangeRadius', Math.min(5, this.config.rangeRadius + 1));
+                break;
+            case 'radius-down':
+                this.setConfig('rangeRadius', Math.max(1, this.config.rangeRadius - 1));
+                break;
+            case 'time-up':
+                this.setConfig('timeLimit', Math.min(60, this.config.timeLimit + 5));
+                break;
+            case 'time-down':
+                this.setConfig('timeLimit', Math.max(5, this.config.timeLimit - 5));
+                break;
+            case 'gap-up':
+                this.setConfig('tileGap', Math.min(6, this.config.tileGap + 1));
+                break;
+            case 'gap-down':
+                this.setConfig('tileGap', Math.max(0, this.config.tileGap - 1));
+                break;
+        }
+        this.updateConfigUI();
+    }
+
+    updateConfigUI() {
+        document.getElementById('radius-value').textContent = this.config.rangeRadius;
+        document.getElementById('time-value').textContent = this.config.timeLimit + 's';
+        document.getElementById('gap-value').textContent = this.config.tileGap;
+        document.getElementById('pattern-select').value = this.config.rangePattern;
     }
 
     toggleMenu() {
         this.menuPanel.classList.toggle('hidden');
+        if (!this.menuPanel.classList.contains('hidden')) {
+            this.updateConfigUI();
+        }
     }
 
     closeMenu() {
@@ -195,20 +269,19 @@ class TestEngine {
                 cursor: pointer;
                 z-index: 200;
                 box-shadow: 0 2px 10px rgba(155, 77, 202, 0.5);
-                transition: transform 0.2s, box-shadow 0.2s;
+                transition: transform 0.2s;
             }
             #test-fab:hover {
-                transform: scale(1.1);
-                box-shadow: 0 4px 15px rgba(155, 77, 202, 0.7);
+                transform: scale(1.1) rotate(90deg);
             }
             #test-menu {
                 position: absolute;
                 top: 60px;
                 right: 10px;
-                width: 180px;
-                background: rgba(26, 10, 46, 0.95);
+                width: 200px;
+                background: rgba(26, 10, 46, 0.98);
                 border: 2px solid #6b2d8a;
-                border-radius: 10px;
+                border-radius: 12px;
                 z-index: 200;
                 overflow: hidden;
             }
@@ -217,16 +290,66 @@ class TestEngine {
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
-                padding: 8px 12px;
+                padding: 10px 14px;
                 background: #3d1a5c;
                 color: #fff;
                 font-size: 14px;
+                font-weight: bold;
             }
             .close-btn {
                 background: none;
                 border: none;
                 color: #9b4dca;
+                font-size: 20px;
+                cursor: pointer;
+            }
+            .config-section {
+                padding: 10px 14px;
+                border-bottom: 1px solid #3d1a5c;
+            }
+            .config-section label {
+                display: block;
+                color: #9b4dca;
+                font-size: 10px;
+                margin-bottom: 6px;
+                text-transform: uppercase;
+            }
+            .config-row {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+            }
+            .config-row span {
+                color: #fff;
+                font-size: 16px;
+                font-weight: bold;
+                min-width: 40px;
+                text-align: center;
+            }
+            .config-btn {
+                width: 32px;
+                height: 32px;
+                border-radius: 8px;
+                background: #3d1a5c;
+                border: 2px solid #6b2d8a;
+                color: #fff;
                 font-size: 18px;
+                cursor: pointer;
+                transition: all 0.1s;
+            }
+            .config-btn:hover {
+                background: #6b2d8a;
+                transform: scale(1.1);
+            }
+            #pattern-select {
+                width: 100%;
+                padding: 8px;
+                background: #3d1a5c;
+                border: 2px solid #6b2d8a;
+                border-radius: 8px;
+                color: #fff;
+                font-size: 12px;
                 cursor: pointer;
             }
             .test-menu-list {
@@ -235,47 +358,27 @@ class TestEngine {
             .test-item {
                 display: block;
                 width: 100%;
-                padding: 10px;
-                margin-bottom: 5px;
+                padding: 8px 10px;
+                margin-bottom: 4px;
                 background: #3d1a5c;
                 border: 1px solid #6b2d8a;
-                border-radius: 5px;
-                color: #fff;
-                cursor: pointer;
-                font-size: 12px;
-                text-align: left;
-            }
-            .test-item:hover {
-                background: #6b2d8a;
-            }
-            .test-menu-controls {
-                display: flex;
-                gap: 5px;
-                padding: 8px;
-                border-top: 1px solid #3d1a5c;
-            }
-            .test-menu-controls button {
-                flex: 1;
-                padding: 6px;
-                background: #1a0a2e;
-                border: 1px solid #6b2d8a;
-                border-radius: 5px;
+                border-radius: 6px;
                 color: #fff;
                 cursor: pointer;
                 font-size: 11px;
             }
-            .test-menu-controls button:hover {
-                background: #3d1a5c;
+            .test-item:hover {
+                background: #6b2d8a;
             }
             #test-status {
                 position: absolute;
                 top: 10px;
                 left: 10px;
-                background: rgba(0,0,0,0.7);
+                background: rgba(0,0,0,0.8);
                 color: #9b4dca;
-                padding: 5px 10px;
-                border-radius: 5px;
-                font-size: 10px;
+                padding: 6px 12px;
+                border-radius: 6px;
+                font-size: 11px;
                 font-family: monospace;
                 z-index: 150;
             }
