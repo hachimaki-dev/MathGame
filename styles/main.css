@@ -1,0 +1,227 @@
+/* ============================================
+   Math RPG Dungeon - Main Styles
+   Mobile-First Responsive Design
+   ============================================ */
+
+/* CSS Custom Properties - Paleta de 4 colores morados */
+:root {
+    --color-bg: #0d0515;
+    /* Fondo principal - casi negro */
+    --color-dark: #1a0a2e;
+    /* Morado muy oscuro */
+    --color-mid: #3d1a5c;
+    /* Morado oscuro */
+    --color-light: #6b2d8a;
+    /* Morado medio */
+    --color-highlight: #9b4dca;
+    /* Morado claro - highlights */
+}
+
+/* Reset mínimo */
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+/* Prevenir scroll y bounce en móviles */
+html,
+body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    touch-action: none;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+body {
+    background-color: var(--color-bg);
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+/* Contenedor del juego */
+#game-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    max-width: 100vw;
+    max-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background-color: var(--color-dark);
+}
+
+/* Canvas del juego */
+#game-canvas {
+    display: block;
+    background-color: var(--color-dark);
+    /* Pixel-perfect rendering */
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+
+/* ============================================
+   Media Queries - Responsividad
+   ============================================ */
+
+/* Móviles pequeños (portrait) */
+@media screen and (max-width: 480px) {
+    #game-container {
+        width: 100vw;
+        height: 100vh;
+    }
+}
+
+/* Tablets y móviles grandes */
+@media screen and (min-width: 481px) and (max-width: 768px) {
+    #game-container {
+        max-width: 480px;
+        max-height: 100vh;
+    }
+}
+
+/* Desktop - simular tamaño de móvil */
+@media screen and (min-width: 769px) {
+    #game-container {
+        max-width: 400px;
+        max-height: 720px;
+        border-radius: 20px;
+        box-shadow: 0 0 40px rgba(107, 45, 138, 0.3);
+    }
+
+    #game-canvas {
+        border-radius: 16px;
+    }
+}
+
+/* ============================================
+   Controles Táctiles en Pantalla
+   ============================================ */
+
+#touch-controls {
+    position: absolute;
+    bottom: 20px;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: 0 20px;
+    pointer-events: none;
+    z-index: 100;
+}
+
+/* D-Pad */
+.dpad {
+    position: relative;
+    width: 120px;
+    height: 120px;
+    pointer-events: auto;
+}
+
+.dpad-btn {
+    position: absolute;
+    width: 40px;
+    height: 40px;
+    background: var(--color-mid);
+    border: 2px solid var(--color-light);
+    border-radius: 8px;
+    color: var(--color-highlight);
+    font-size: 16px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: all 0.1s ease;
+}
+
+.dpad-btn:active,
+.dpad-btn.active {
+    background: var(--color-light);
+    transform: scale(0.95);
+}
+
+.dpad-btn.up {
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.dpad-btn.down {
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.dpad-btn.left {
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.dpad-btn.right {
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.dpad-btn.up:active,
+.dpad-btn.up.active,
+.dpad-btn.down:active,
+.dpad-btn.down.active {
+    transform: translateX(-50%) scale(0.95);
+}
+
+.dpad-btn.left:active,
+.dpad-btn.left.active,
+.dpad-btn.right:active,
+.dpad-btn.right.active {
+    transform: translateY(-50%) scale(0.95);
+}
+
+/* Action Buttons */
+.action-buttons {
+    pointer-events: auto;
+}
+
+.action-btn {
+    width: 70px;
+    height: 70px;
+    background: var(--color-light);
+    border: 3px solid var(--color-highlight);
+    border-radius: 50%;
+    color: #fff;
+    font-size: 12px;
+    font-weight: bold;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: all 0.1s ease;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.action-btn:active,
+.action-btn.active {
+    background: var(--color-highlight);
+    transform: scale(0.95);
+    box-shadow: 0 0 15px var(--color-highlight);
+}
+
+/* Ocultar controles en desktop con teclado disponible */
+@media screen and (min-width: 769px) {
+    #touch-controls {
+        opacity: 0.5;
+    }
+
+    #touch-controls:hover {
+        opacity: 1;
+    }
+}
