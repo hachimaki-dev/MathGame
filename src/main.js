@@ -189,14 +189,162 @@ function selectAnswer(number) {
     }
 }
 
+// ============================================
+// Sistema de Teletransporte con Animación
+// ============================================
+
+const teleportState = {
+    isAnimating: false,
+    phase: 'idle', // 'charging', 'flash', 'arriving'
+    timer: 0,
+    startPos: null,
+    targetPos: null,
+    particles: []
+};
+
 function teleportTo(targetPos) {
+    const playerPos = entityManager.getComponent(playerId, 'IsoPosition');
+    if (!playerPos || teleportState.isAnimating) return;
+
+    // Iniciar animación
+    teleportState.isAnimating = true;
+    teleportState.phase = 'charging';
+    teleportState.timer = 0;
+    teleportState.startPos = { x: playerPos.gridX, y: playerPos.gridY };
+    teleportState.targetPos = { x: targetPos.gridX, y: targetPos.gridY };
+
+    // Generar partículas de carga
+    teleportState.particles = [];
+    for (let i = 0; i < 12; i++) {
+        const angle = (i / 12) * Math.PI * 2;
+        teleportState.particles.push({
+            angle: angle,
+            dist: 30,
+            size: 3 + Math.random() * 2,
+            speed: 2 + Math.random()
+        });
+    }
+
+    EventBus.emit('player:teleport:start');
+}
+
+function updateTeleportAnimation(dt) {
+    if (!teleportState.isAnimating) return;
+
+    teleportState.timer += dt;
+    const playerPos = entityManager.getComponent(playerId, 'IsoPosition');
+
+    switch (teleportState.phase) {
+        case 'charging':
+            // Partículas convergen (0-0.25s)
+            teleportState.particles.forEach(p => {
+                p.dist = Math.max(0, p.dist - p.speed * dt * 200);
+            });
+
+            if (teleportState.timer >= 0.25) {
+                teleportState.phase = 'flash';
+                teleportState.timer = 0;
+            }
+            break;
+
+        case 'flash':
+            // Flash y mover al destino (0-0.1s)
+            if (teleportState.timer >= 0.05 && playerPos) {
+                playerPos.gridX = teleportState.targetPos.x;
+                playerPos.gridY = teleportState.targetPos.y;
+            }
+
+            if (teleportState.timer >= 0.1) {
+                teleportState.phase = 'arriving';
+                teleportState.timer = 0;
+                // Partículas explotan hacia afuera
+                teleportState.particles.forEach(p => {
+                    p.dist = 0;
+                });
+            }
+            break;
+
+        case 'arriving':
+            // Partículas se expanden (0-0.15s)
+            teleportState.particles.forEach(p => {
+                p.dist += p.speed * dt * 150;
+            });
+
+            if (teleportState.timer >= 0.15) {
+                teleportState.isAnimating = false;
+                teleportState.phase = 'idle';
+                EventBus.emit('player:teleport:end');
+            }
+            break;
+    }
+}
+
+function renderTeleportEffect(ctx) {
+    if (!teleportState.isAnimating) return;
+
     const playerPos = entityManager.getComponent(playerId, 'IsoPosition');
     if (!playerPos) return;
 
-    playerPos.gridX = targetPos.gridX;
-    playerPos.gridY = targetPos.gridY;
+    // Posición en pantalla
+    let screenPos;
+    if (teleportState.phase === 'charging') {
+        screenPos = isoRenderSystem.gridToScreen(
+            teleportState.startPos.x, teleportState.startPos.y, 0
+        );
+    } else {
+        screenPos = isoRenderSystem.gridToScreen(
+            teleportState.targetPos.x, teleportState.targetPos.y, 0
+        );
+    }
 
-    EventBus.emit('player:teleport');
+    const finalX = screenPos.x + isoRenderSystem.cameraX;
+    const finalY = screenPos.y + isoRenderSystem.cameraY;
+
+    // Flash blanco durante fase flash
+    if (teleportState.phase === 'flash') {
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.8 - teleportState.timer * 8})`;
+        ctx.beginPath();
+        ctx.arc(finalX, finalY - 10, 30, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Partículas
+    teleportState.particles.forEach(p => {
+        const px = finalX + Math.cos(p.angle) * p.dist;
+        const py = finalY - 10 + Math.sin(p.angle) * p.dist * 0.5;
+
+        // Color según fase
+        let color;
+        if (teleportState.phase === 'charging') {
+            color = `rgba(155, 77, 202, ${1 - p.dist / 30})`;
+        } else {
+            color = `rgba(200, 150, 255, ${1 - p.dist / 50})`;
+        }
+
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(px, py, p.size, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // Anillo de energía
+    if (teleportState.phase === 'charging') {
+        const ringRadius = 25 * (1 - teleportState.timer * 4);
+        ctx.strokeStyle = `rgba(155, 77, 202, ${teleportState.timer * 4})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(finalX, finalY - 5, ringRadius, ringRadius * 0.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+
+    if (teleportState.phase === 'arriving') {
+        const ringRadius = 5 + teleportState.timer * 200;
+        ctx.strokeStyle = `rgba(200, 150, 255, ${0.8 - teleportState.timer * 5})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(finalX, finalY - 5, ringRadius, ringRadius * 0.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+    }
 }
 
 // ============================================
@@ -365,6 +513,7 @@ EventBus.on('game:render', (canvasManager) => {
 
     renderDungeon(ctx);
     renderRange(ctx);
+    renderTeleportEffect(ctx);  // Efecto de teletransporte
     updateHUD();
 });
 
@@ -467,6 +616,7 @@ EventBus.on('math:timeout', () => {
 
 EventBus.on('game:update', (dt) => {
     testEngine.update(dt);
+    updateTeleportAnimation(dt);  // Actualizar animación de teleport
 });
 
 // Listener de cambios de configuración
