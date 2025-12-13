@@ -386,55 +386,131 @@ let dialState = {
     originX: 0,
     originY: 0,
     targetIndex: -1,
-    selectedNumber: -1
+    selectedNumber: -1,
+    closeTimeout: null,
+    hideTimeout: null // New tracker for visual close
 };
 
 function handleDialStart(e, equationIndex, cardElement) {
-    if (dialState.active) return;
+    try {
+        console.log("🖱️ handleDialStart called for index:", equationIndex);
 
-    // Resume audio context on first interaction
-    SoundManager.resume();
+        if (dialState.active) {
+            console.warn("⚠️ Dial already active, ignoring start request.");
+            return;
+        }
 
-    dialState.active = true;
-    dialState.targetIndex = equationIndex;
-    dialState.selectedNumber = -1;
-    dialState.selectedRing = null;
-    dialState.lastSelectedRing = null;
+        // LOCK IMMEDIATELY to prevent re-entry during RAF
+        dialState.active = true;
 
-    // Sound: Dial opening
-    SoundManager.play('ui_dial_open');
+        // Clear any pending close timeouts from "wrong answer" delays
+        if (dialState.closeTimeout) {
+            console.log("🧹 Clearing closeTimeout");
+            clearTimeout(dialState.closeTimeout);
+            dialState.closeTimeout = null;
+        }
+        if (dialState.hideTimeout) {
+            console.log("🧹 Clearing hideTimeout (Visual Race Condition prevented)");
+            clearTimeout(dialState.hideTimeout);
+            dialState.hideTimeout = null;
+        }
 
-    // Position dial ABOVE the card element (center-top of card)
-    const cardRect = cardElement.getBoundingClientRect();
-    const dialX = cardRect.left + cardRect.width / 2;
-    const dialY = cardRect.top; // Top of the card
+        closeDial();
 
-    // Store origin for movement calculations
-    dialState.originX = dialX;
-    dialState.originY = dialY;
+        // AGREGAR ESTE requestAnimationFrame:
+        requestAnimationFrame(() => {
+            continueDialStart(e, equationIndex, cardElement);
+        });
 
-    // Visuals: Show Dial centered above the equation
-    const dial = document.getElementById('radial-dial');
-    if (dial) {
-        dial.style.left = dialX + 'px';
-        dial.style.top = dialY + 'px';
-        dial.classList.remove('hidden');
-        // Force reflow for transition
-        void dial.offsetWidth;
-        dial.classList.add('active');
-
-        // Reset segments
-        document.querySelectorAll('.dial-number').forEach(el => el.classList.remove('active'));
+    } catch (err) {
+        console.error("FATAL DIAL START ERROR:", err);
+        dialState.active = false;
+        closeDial();
     }
+}
 
-    // Visuals: Select Card
-    const math = entityManager.getComponent(mathEntityId, 'Math');
-    if (math) math.selectEquation(equationIndex);
-    refreshHUD(); // Update selected state
+function continueDialStart(e, equationIndex, cardElement) {
+    try {
+        console.log("🚀 continueDialStart executing...");
+        // Resume audio context safely
+        try { SoundManager.resume(); } catch (e) { }
 
-    // Attach Global Listeners
-    window.addEventListener('pointermove', handleDialMove);
-    window.addEventListener('pointerup', handleDialEnd);
+        // Re-enable active state (was reset by closeDial)
+        dialState.active = true;
+
+        dialState.targetIndex = equationIndex;
+        dialState.selectedNumber = -1;
+        dialState.selectedRing = null;
+        dialState.lastSelectedRing = null;
+
+        try { SoundManager.play('ui_dial_open'); } catch (e) { }
+
+        // POSITION: Relative to the card + Offset upwards clearly
+        let dialX = window.innerWidth / 2;
+        let dialY = window.innerHeight - 150;
+
+        if (cardElement) {
+            const rect = cardElement.getBoundingClientRect();
+            dialX = rect.left + rect.width / 2;
+            dialY = rect.top - 120;
+        }
+
+        // Store origin for movement calculations
+        dialState.originX = dialX;
+        dialState.originY = dialY;
+
+        // --- DYNAMIC LAYOUT LOGIC ---
+        const layout = getDialLayout(equationIndex);
+
+        dialState.originX += layout.offsetX;
+        dialState.originY += layout.offsetY;
+        dialState.currentInnerMap = layout.innerMap;
+        dialState.currentOuterMap = layout.outerMap;
+        // ----------------------------
+
+        // Visuals: Show Dial
+        const dial = document.getElementById('radial-dial');
+        if (dial) {
+            dial.style.left = dialX + 'px';
+            dial.style.top = dialY + 'px';
+
+            dial.style.transform = `translate(-50%, -50%) translate(${layout.offsetX}px, ${layout.offsetY}px)`;
+
+            dial.classList.remove('hidden');
+            void dial.offsetWidth;
+            dial.classList.add('active');
+
+            // Update Numbers Rotation
+            document.querySelectorAll('.dial-number').forEach(el => {
+                el.classList.remove('active');
+                el.classList.remove('wrong'); // Ensure no lingering ERROR state
+
+                let mapItem = layout.outerMap.find(m => m.val == el.dataset.value) ||
+                    layout.innerMap.find(m => m.val == el.dataset.value);
+
+                if (mapItem) {
+                    el.style.setProperty('--angle', mapItem.ang + 'deg');
+                    el.style.opacity = '1'; // AGREGAR ESTA LÍNEA
+                    el.style.display = '';  // AGREGAR ESTA LÍNEA
+                }
+            });
+        }
+
+        // Visuals: Select Card
+        const math = entityManager.getComponent(mathEntityId, 'Math');
+        if (math) math.selectEquation(equationIndex);
+        refreshHUD();
+
+        // Attach Global Listeners
+        window.addEventListener('pointermove', handleDialMove);
+        window.addEventListener('pointerup', handleDialEnd);
+        window.addEventListener('pointercancel', handleDialEnd);
+
+    } catch (err) {
+        console.error("ERROR CONTINUING DIAL START:", err);
+        dialState.active = false;
+        closeDial();
+    }
 }
 
 
@@ -448,55 +524,67 @@ function handleDialMove(e) {
     // Update connector line
     const connector = document.getElementById('dial-connector');
     if (connector) {
-        const cx = 125;
-        const cy = 125;
-        connector.setAttribute('x1', cx);
-        connector.setAttribute('y1', cy);
-        connector.setAttribute('x2', cx + dx);
-        connector.setAttribute('y2', cy + dy);
+        // Dial Size 250x250, Center is 125,125
+        const centerOffset = 125;
+        connector.setAttribute('x1', centerOffset);
+        connector.setAttribute('y1', centerOffset);
+        connector.setAttribute('x2', centerOffset + dx);
+        connector.setAttribute('y2', centerOffset + dy);
         connector.style.opacity = Math.min(1, dist / 50);
     }
 
     // TWO-RING DETECTION SYSTEM - UPWARD ARC
-    // Inner Ring: 0, 1, 2 at radius ~55px
-    // Outer Ring: 3, 4, 5, 6, 7, 8, 9 at radius ~110px
+    // Inner Ring (1-4)
+    // Outer Ring (5-0)
 
     // 1. Calculate Angle (0-360) where 0 is Right, 90 Down, 180 Left, 270 Up
     let angle = Math.atan2(dy, dx) * (180 / Math.PI); // -180 to 180
     if (angle < 0) angle += 360; // Normalize 0-360
 
-    // 2. Validate upper arc (roughly 180 to 360, or equivalently 210 to 330 for our spread)
-    // We use 180-360 range which is the upper half
-    const inUpperArc = (angle >= 180 && angle <= 360) || (angle >= 0 && angle <= 60);
+    // 2. Validate upper arc (180 to 360)
+    // Allow a bit of spillover (0 to 45 and 315 to 360 essentially, but we focus on UP)
+    // With dynamic rotation, "UP" might shift, but we fundamentally want the interaction to remain 
+    // "above the finger". The layouts keep the numbers generally up.
+
+    // NOTE: Since we rotate the numbers, their "angle" position changes. 
+    // The hit detection must match the new visual positions.
+    // We already generated 'dialState.currentOuterMap' with the CORRECT angles.
+    // So we just need to find the closest one.
 
     let selectedValue = -1;
     let selectedRing = null;
 
-    if (inUpperArc && dist > 25) {
-        // Normalize angle to our working range (210 to 330)
-        let workAngle = angle;
-        if (workAngle < 180) workAngle += 360; // Convert 0-60 to 360-420
-
-        // Clamp to our arc
-        workAngle = Math.max(210, Math.min(330, workAngle));
-
-        // Determine which ring based on distance
-        if (dist > 75) {
-            // OUTER RING (3-9, 7 numbers)
+    if (dist > 25) {
+        // Check Outer Ring
+        if (dist > 85) {
             selectedRing = 'outer';
-            const step = 120 / 6; // 20 deg per number
-            let rawIndex = (workAngle - 210) / step;
-            let index = Math.round(rawIndex);
-            index = Math.max(0, Math.min(6, index));
-            selectedValue = 3 + index; // 3-9
+            let minDiff = Infinity;
+            dialState.currentOuterMap.forEach(item => {
+                let diff = Math.abs(angle - item.ang);
+                // Handle wrap-around for diff (e.g. 350 vs 10)
+                if (diff > 180) diff = 360 - diff;
+
+                // Threshold increased to 20 to eliminate gaps (previously 14)
+                if (diff < 20 && diff < minDiff) {
+                    minDiff = diff;
+                    selectedValue = item.val;
+                }
+            });
+
         } else if (dist > 25) {
-            // INNER RING (0-2, 3 numbers)
+            // Check Inner Ring
             selectedRing = 'inner';
-            const step = 120 / 2; // 60 deg per number
-            let rawIndex = (workAngle - 210) / step;
-            let index = Math.round(rawIndex);
-            index = Math.max(0, Math.min(2, index));
-            selectedValue = index; // 0-2
+            let minDiff = Infinity;
+            dialState.currentInnerMap.forEach(item => {
+                let diff = Math.abs(angle - item.ang);
+                if (diff > 180) diff = 360 - diff;
+
+                // Threshold increased to 25 to eliminate gaps (previously 15)
+                if (diff < 25 && diff < minDiff) {
+                    minDiff = diff;
+                    selectedValue = item.val;
+                }
+            });
         }
     }
 
@@ -512,7 +600,7 @@ function handleDialMove(e) {
             SoundManager.playWithPitch('ui_dial_hover', selectedValue);
         }
 
-        // Highlight logic - highlight by value AND ring
+        // Highlight logic
         const numbers = document.querySelectorAll('.dial-number');
         numbers.forEach((el) => {
             const elValue = parseInt(el.dataset.value);
@@ -527,61 +615,200 @@ function handleDialMove(e) {
     }
 }
 
-
-
 function handleDialEnd(e) {
     if (!dialState.active) return;
 
-    window.removeEventListener('pointermove', handleDialMove);
-    window.removeEventListener('pointerup', handleDialEnd);
+    try {
+        window.removeEventListener('pointermove', handleDialMove);
+        window.removeEventListener('pointerup', handleDialEnd);
+        window.removeEventListener('pointercancel', handleDialEnd);
 
-    const dial = document.getElementById('radial-dial');
+        // TRIGGER MATCH
+        if (dialState.selectedNumber !== -1) {
+            SoundManager.play('ui_dial_confirm');
 
-    // TRIGGER MATCH
-    if (dialState.selectedNumber !== -1) {
-        console.log('Math Match Attempt:', dialState.selectedNumber);
+            const selectedEl = document.querySelector(`.dial-number[data-value="${dialState.selectedNumber}"][data-ring="${dialState.selectedRing}"]`);
 
-        // Sound: Confirm selection
-        SoundManager.play('ui_dial_confirm');
+            const math = entityManager.getComponent(mathEntityId, 'Math');
+            const isCorrect = math && math.checkAnswer(dialState.selectedNumber);
 
-        // Find the correct element based on value AND ring
-        const selectedEl = document.querySelector(`.dial-number[data-value="${dialState.selectedNumber}"][data-ring="${dialState.selectedRing}"]`);
+            try {
+                // Execute Game Logic & FX checks FIRST (while UI is visible)
+                handleResultClick(dialState.selectedNumber, selectedEl || document.body, { fromDial: true });
+            } catch (e) {
+                console.error("Result click error:", e);
+            }
 
-        // Check if answer is correct BEFORE closing dial
-        const math = entityManager.getComponent(mathEntityId, 'Math');
-        const isCorrect = math && math.checkAnswer(dialState.selectedNumber);
+            if (!isCorrect && selectedEl) {
+                // WRONG ANSWER - Feedback & FLEE
+                selectedEl.classList.add('wrong');
 
-        if (!isCorrect && selectedEl) {
-            // WRONG ANSWER - Show error feedback on dial BEFORE closing
-            selectedEl.classList.add('wrong');
+                // ⏱️ Remover clase 'wrong' ANTES de cerrar el dial
+                setTimeout(() => {
+                    selectedEl.classList.remove('wrong');
+                }, 200);
 
-            // Keep dial visible for error feedback, then close
-            setTimeout(() => {
-                selectedEl.classList.remove('wrong');
+                // ✅ CERRAR EL DIAL INMEDIATAMENTE (después de feedback visual)
+                dialState.hideTimeout = setTimeout(() => {
+                    closeDial();
+                    dialState.hideTimeout = null;
+                }, 250);
+
+                // Animate Fleeing (All equations run away)
+                const equations = document.querySelectorAll('.equation-card');
+                equations.forEach((eq, i) => {
+                    eq.style.pointerEvents = 'none';
+
+                    const angle = Math.random() * Math.PI * 2;
+                    const distance = 300 + Math.random() * 200;
+                    const tx = Math.cos(angle) * distance;
+                    const ty = Math.sin(angle) * distance;
+
+                    gsap.to(eq, {
+                        x: tx,
+                        y: ty,
+                        rotation: Math.random() * 90 - 45,
+                        opacity: 0,
+                        scale: 0.5,
+                        duration: 0.6,
+                        ease: "power2.in",
+                        delay: i * 0.05
+                    });
+                });
+
+                // Regenerate & Respawn after delay
+                setTimeout(() => {
+                    if (math) math.regenerateAllEquations();
+                    refreshHUD();
+                }, 700);
+            } else {
+                // CORRECT
+                // Close dial now that logic/fx is handled
                 closeDial();
-            }, 400);
+            }
+
         } else {
-            // CORRECT - Close dial immediately
+            SoundManager.play('ui_cancel');
             closeDial();
         }
-
-        // Execute the match logic
-        handleResultClick(dialState.selectedNumber, selectedEl || document.body);
-    } else {
-        // No selection - just close
-        SoundManager.play('ui_cancel');
+    } catch (err) {
+        console.error("Dial Error:", err);
         closeDial();
+    } finally {
+        dialState.active = false;
     }
-
-    dialState.active = false;
 }
 
 function closeDial() {
+    console.log("🔒 closeDial() called");
+
+    // Clear any pending timeouts to prevent race conditions
+    if (dialState.hideTimeout) {
+        console.log("🧹 Clearing hideTimeout in closeDial");
+        clearTimeout(dialState.hideTimeout);
+        dialState.hideTimeout = null;
+    }
+    if (dialState.closeTimeout) {
+        console.log("🧹 Clearing closeTimeout in closeDial");
+        clearTimeout(dialState.closeTimeout);
+        dialState.closeTimeout = null;
+    }
+
     const dial = document.getElementById('radial-dial');
     if (dial) {
         dial.classList.remove('active');
         dial.classList.add('hidden');
+        // Reset transform to avoid sticking state
+        dial.style.transform = 'translate(-50%, -50%)';
+
+        // Deep Clean Numbers - RESETEAR ESTADO COMPLETAMENTE
+        const numbers = dial.querySelectorAll('.dial-number');
+        numbers.forEach(n => {
+            n.classList.remove('active', 'wrong');
+            // Mantener transform (posición CSS) pero asegurar visibilidad
+            n.style.opacity = '1';
+            n.style.display = '';
+        });
+
+        // Reset connector line
+        const connector = document.getElementById('dial-connector');
+        if (connector) {
+            connector.setAttribute('x2', '125');
+            connector.setAttribute('y2', '125');
+            connector.style.opacity = '0';
+        }
+    } else {
+        console.warn("⚠️ closeDial: #radial-dial not found!");
     }
+
+    // Reset dial state completely
+    dialState.active = false;
+    dialState.selectedNumber = -1;
+    dialState.selectedRing = null;
+    dialState.lastSelectedRing = null;
+    dialState.targetIndex = -1;
+
+    // Remove global listeners if still attached (safety cleanup)
+    window.removeEventListener('pointermove', handleDialMove);
+    window.removeEventListener('pointerup', handleDialEnd);
+    window.removeEventListener('pointercancel', handleDialEnd);
+
+    console.log("✅ closeDial complete, state reset");
+}
+
+
+// ============================================
+// DIAL LAYOUT HELPER
+// ============================================
+
+function getDialLayout(index) {
+    // Base configuration (matches original CSS/Logic)
+    const baseInner = [
+        { val: 1, ang: 225 },
+        { val: 2, ang: 255 },
+        { val: 3, ang: 285 },
+        { val: 4, ang: 315 }
+    ];
+    const baseOuter = [
+        { val: 5, ang: 200 },
+        { val: 6, ang: 228 },
+        { val: 7, ang: 256 },
+        { val: 8, ang: 284 },
+        { val: 9, ang: 312 },
+        { val: 0, ang: 340 }
+    ];
+
+    let offsetX = 0;
+    let offsetY = 0;
+    let rotationShift = 0;
+
+    // Logic: 
+    // Index 0 (Left): Move Right (+X), Rotate CW (+Angle) to avoid left edge
+    // Index 1 (Center): Standard
+    // Index 2 (Right): Move Left (-X), Rotate CCW (-Angle) to avoid right edge
+
+    // We assume the screen is standard width ~360-400px.
+    // If we are at the edge, we want to push the "center" of the dial inwards.
+    // And rotate the arc so the numbers aren't cut off by the side.
+
+    if (index === 0) {
+        offsetX = 60; // Push right
+        rotationShift = 30; // Rotate CW (Angle increases)
+    } else if (index === 2) {
+        offsetX = -60; // Push left
+        rotationShift = -30; // Rotate CCW (Angle decreases)
+    }
+
+    // Apply rotation to maps
+    const mapInner = baseInner.map(item => ({ val: item.val, ang: (item.ang + rotationShift + 360) % 360 }));
+    const mapOuter = baseOuter.map(item => ({ val: item.val, ang: (item.ang + rotationShift + 360) % 360 }));
+
+    return {
+        offsetX,
+        offsetY,
+        innerMap: mapInner,
+        outerMap: mapOuter
+    };
 }
 
 // ============================================
@@ -642,31 +869,35 @@ function createHUD() {
     dialContainer.id = 'radial-dial';
     dialContainer.className = 'radial-dial hidden';
 
-    // TWO RING SYSTEM (despliega hacia arriba = semicírculo superior):
-    // Inner Ring: 0, 1, 2 (3 numbers) - Smaller, closer to center
-    // Outer Ring: 3, 4, 5, 6, 7, 8, 9 (7 numbers) - Larger, outer edge
+    // NEW LAYOUT:
+    // Inner Ring: 1, 2, 3, 4
+    // Outer Ring: 5, 6, 7, 8, 9, 0
+    const innerConfig = [
+        { n: 1, ang: 225 },
+        { n: 2, ang: 255 },
+        { n: 3, ang: 285 },
+        { n: 4, ang: 315 }
+    ];
 
-    const innerNumbers = [0, 1, 2];
-    const outerNumbers = [3, 4, 5, 6, 7, 8, 9];
+    const outerConfig = [
+        { n: 5, ang: 200 },
+        { n: 6, ang: 228 },
+        { n: 7, ang: 256 },
+        { n: 8, ang: 284 },
+        { n: 9, ang: 312 },
+        { n: 0, ang: 340 }
+    ];
 
     // Radii for the rings
-    const outerRadius = 110; // Near edge of 250px dial
-    const innerRadius = 55;  // Inner ring
+    const outerRadius = 120;
+    const innerRadius = 60;
 
-    // Generate outer ring (top semicircle: 180deg to 0deg, going RIGHT)
-    // 7 numbers spread across 180 degrees
-    const outerHtml = outerNumbers.map((n, i) => {
-        // Distribute 7 numbers across 180 degrees (from 210 to 330, upper arc)
-        const angle = 210 + (i * (120 / 6));
-        return `<div class="dial-number dial-outer" style="--angle:${angle}deg; --radius:${outerRadius}px" data-value="${n}" data-ring="outer">${n}</div>`;
+    const outerHtml = outerConfig.map(item => {
+        return `<div class="dial-number dial-outer" style="--angle:${item.ang}deg; --radius:${outerRadius}px" data-value="${item.n}" data-ring="outer">${item.n}</div>`;
     }).join('');
 
-    // Generate inner ring (top semicircle)
-    // 3 numbers spread across 120 degrees
-    const innerHtml = innerNumbers.map((n, i) => {
-        // Distribute 3 numbers across 120 degrees (from 210 to 330)
-        const angle = 210 + (i * (120 / 2));
-        return `<div class="dial-number dial-inner" style="--angle:${angle}deg; --radius:${innerRadius}px" data-value="${n}" data-ring="inner">${n}</div>`;
+    const innerHtml = innerConfig.map(item => {
+        return `<div class="dial-number dial-inner" style="--angle:${item.ang}deg; --radius:${innerRadius}px" data-value="${item.n}" data-ring="inner">${item.n}</div>`;
     }).join('');
 
     dialContainer.innerHTML = `
@@ -678,13 +909,13 @@ function createHUD() {
             ${innerHtml}
         </div>
         <svg class="dial-svg-overlay">
-             <line id="dial-connector" x1="0" y1="0" x2="0" y2="0" stroke="var(--neon-lime)" stroke-width="2" />
+             <line id="dial-connector" x1="125" y1="125" x2="125" y2="125" stroke="var(--neon-lime)" stroke-width="2" />
         </svg>
     `;
     hud.appendChild(dialContainer);
 }
 
-function handleResultClick(number, btnElement) {
+function handleResultClick(number, btnElement, options = {}) {
     const math = entityManager.getComponent(mathEntityId, 'Math');
     if (!math) return;
 
@@ -750,23 +981,26 @@ function handleResultClick(number, btnElement) {
             gsap.to(eq, { x: "+=10", yoyo: true, repeat: 5, duration: 0.05 });
         });
     } else {
-        // Incorrecto -> Shatter Effect
-        triggerShatterEffect();
+        // Incorrecto
+
+        // Only trigger Keypad FX if NOT from Dial (Dial uses Fleeing FX)
+        if (!options.fromDial) {
+            triggerShatterEffect();
+            btnElement.classList.add('wrong');
+            const selectedCard = document.querySelector('.equation-card.selected');
+            if (selectedCard) {
+                gsap.to(selectedCard, { x: "+=20", backgroundColor: "#ff0055", yoyo: true, repeat: 5, duration: 0.05 });
+            }
+            setTimeout(() => {
+                btnElement.classList.remove('wrong');
+            }, 300);
+        }
 
         // Emit combo break if there was a combo
         if (matchResult.combo === 0) {
             EventBus.emit('combo:break');
         }
 
-        btnElement.classList.add('wrong');
-        const selectedCard = document.querySelector('.equation-card.selected');
-        if (selectedCard) {
-            gsap.to(selectedCard, { x: "+=20", backgroundColor: "#ff0055", yoyo: true, repeat: 5, duration: 0.05 });
-        }
-
-        setTimeout(() => {
-            btnElement.classList.remove('wrong');
-        }, 300);
         EventBus.emit('math:wrong');
     }
 }
@@ -886,6 +1120,7 @@ function injectHUDStyles() {
             flex-direction: column;
             overflow: hidden;
             font-family: var(--font-main);
+            touch-action: none; /* Prevent scroll interference */
         }
 
         #math-hud * { pointer-events: auto; }
@@ -1027,6 +1262,7 @@ function injectHUDStyles() {
             position: relative;
             pointer-events: auto;
             user-select: none;
+            touch-action: none; /* Critical for stable dragging */
             
             /* Dynamic transitions */
             transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -1106,15 +1342,15 @@ function injectHUDStyles() {
             transform: scale(0.95);
         }
 
-        /* RADIAL DIAL Styles - Deploys UPWARD from anchor point */
+        /* RADIAL DIAL Styles - Pop from Center */
         #radial-dial {
             position: fixed;
-            top: 0; left: 0;
-            width: 250px;
-            height: 250px;
-            /* Anchor at bottom-center, so dial expands upward */
-            transform: translate(-50%, -100%) scale(0);
-            transform-origin: center bottom;
+            top: 50%; left: 50%;
+            width: 300px; /* Made larger */
+            height: 300px;
+            /* Center anchor */
+            transform: translate(-50%, -50%) scale(0);
+            transform-origin: center center;
             pointer-events: none;
             z-index: 9999;
             display: flex;
@@ -1137,29 +1373,32 @@ function injectHUDStyles() {
         .dial-track {
             position: absolute;
             border-radius: 50%;
-            border: 2px solid rgba(255, 255, 255, 0.15);
+            border: 2px solid rgba(255, 255, 255, 0.05); /* Faint border */
             background: transparent;
+            pointer-events: none;
         }
         
+        /* OUTER RING - INVISIBLE TRACK (as per request) */
         .dial-track-outer {
             width: 100%; height: 100%;
-            background: radial-gradient(circle, transparent 60%, rgba(0,0,0,0.8) 70%, rgba(0,0,0,0.9) 100%);
-            box-shadow: 0 0 40px rgba(0,255,255,0.1), inset 0 0 60px rgba(0,0,0,0.5);
+            /* Removed background and shadow to make it invisible */
+            background: transparent; 
+            border: none;
         }
         
         .dial-track-inner {
-            width: 55%; height: 55%;
-            top: 22.5%; left: 22.5%;
-            border-color: rgba(255, 0, 85, 0.3);
-            background: radial-gradient(circle, rgba(0,0,0,0.9) 30%, rgba(20,10,30,0.8) 100%);
+            width: 50%; height: 50%;
+            top: 25%; left: 25%;
+            border-color: rgba(255, 255, 255, 0.1);
+            background: radial-gradient(circle, rgba(0,0,0,0.5) 30%, transparent 100%);
         }
         
         .dial-center {
             position: absolute;
-            width: 20px; height: 20px;
-            background: var(--neon-pink);
+            width: 10px; height: 10px;
+            background: var(--neon-lime);
             border-radius: 50%;
-            box-shadow: 0 0 15px var(--neon-pink);
+            box-shadow: 0 0 10px var(--neon-lime);
             z-index: 2;
         }
         
@@ -1168,51 +1407,66 @@ function injectHUDStyles() {
             width: 100%; height: 100%;
         }
         
+        /* NUMBERS ESTHETIC: Like equations (No borders, just text, Impact font) */
         .dial-number {
             position: absolute;
             top: 50%; left: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-weight: bold;
-            text-shadow: 0 0 5px currentColor;
-            /* Trigonometry for positioning with Variable Radius */
+            
+            font-family: 'Impact', sans-serif; /* Match equations */
+            font-weight: normal;
+            font-style: italic;
+            
+            text-shadow: 2px 2px 0 #000;
+            
+            /* Trigonometry for positioning */
             transform: rotate(var(--angle)) translate(var(--radius)) rotate(calc(var(--angle) * -1));
-            background: rgba(0,0,0,0.7);
-            border-radius: 50%;
-            transition: all 0.1s;
+            
+            background: transparent; /* No background circle */
+            border-radius: 0;
+            border: none; /* No border */
+            
+            transition: all 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none; /* Events handled by global move */
         }
         
-        /* Outer ring numbers - larger */
+        /* Outer ring numbers */
         .dial-number.dial-outer {
-            width: 38px; height: 38px;
-            margin-left: -19px; margin-top: -19px;
-            font-size: 18px;
-            color: var(--neon-lime);
-            border: 2px solid var(--neon-lime);
+            width: 40px; height: 40px;
+            margin-left: -20px; margin-top: -20px;
+            font-size: 24px;
+            color: rgba(255, 255, 255, 0.6);
         }
         
-        /* Inner ring numbers - smaller, different color */
+        /* Inner ring numbers */
         .dial-number.dial-inner {
-            width: 32px; height: 32px;
-            margin-left: -16px; margin-top: -16px;
-            font-size: 15px;
-            color: var(--neon-pink);
-            border: 2px solid var(--neon-pink);
+            width: 30px; height: 30px;
+            margin-left: -15px; margin-top: -15px;
+            font-size: 20px;
+            color: rgba(255, 255, 255, 0.6);
         }
         
+        /* ACTIVE STATE - Enlarge significantly */
         .dial-number.active {
-            background: var(--neon-lime);
-            color: #000;
-            border-color: #fff;
-            transform: rotate(var(--angle)) translate(calc(var(--radius) + 8px)) rotate(calc(var(--angle) * -1)) scale(1.25);
-            box-shadow: 0 0 25px var(--neon-lime);
-            z-index: 10;
+            color: var(--neon-lime);
+            text-shadow: 
+                0 0 10px var(--neon-lime),
+                0 0 20px var(--neon-lime),
+                2px 2px 0 #000;
+                
+            /* Scale up without moving position logic too much (radius + shift) */
+            transform: rotate(var(--angle)) translate(var(--radius)) rotate(calc(var(--angle) * -1)) scale(1.8);
+            z-index: 100;
         }
         
         .dial-number.dial-inner.active {
-            background: var(--neon-pink);
-            box-shadow: 0 0 25px var(--neon-pink);
+            color: var(--neon-pink);
+            text-shadow: 
+                0 0 10px var(--neon-pink),
+                0 0 20px var(--neon-pink),
+                2px 2px 0 #000;
         }
 
         .dial-number.wrong {

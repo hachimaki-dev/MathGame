@@ -118,6 +118,16 @@ class MathComponent extends Component {
     }
 
     /**
+     * Regenera TODAS las ecuaciones
+     * Útil para castigos o refresh completo
+     */
+    regenerateAllEquations() {
+        for (let i = 0; i < this.equations.length; i++) {
+            this.equations[i] = this.generateEquation();
+        }
+    }
+
+    /**
      * Regenera todos los resultados flotantes asegurando que
      * los correctos estén incluidos
      */
