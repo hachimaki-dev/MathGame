@@ -5,7 +5,7 @@ import VisualEffects from './VisualEffects.js';
 
 export default class RadialDialController {
     constructor(mathGameLogic) {
-        this.mathGameLogic = mathGameLogic; // Dependency for immediate validation
+        this.mathGameLogic = mathGameLogic;
         this.state = {
             active: false,
             originX: 0,
@@ -18,7 +18,6 @@ export default class RadialDialController {
             hideTimeout: null
         };
 
-        // Bind methods for event listeners
         this.handleMove = this.handleMove.bind(this);
         this.handleEnd = this.handleEnd.bind(this);
     }
@@ -39,13 +38,12 @@ export default class RadialDialController {
 
             this.state.active = true;
 
-            // Clear timeouts
             if (this.state.closeTimeout) clearTimeout(this.state.closeTimeout);
             if (this.state.hideTimeout) clearTimeout(this.state.hideTimeout);
             this.state.closeTimeout = null;
             this.state.hideTimeout = null;
 
-            this.closeDial(true); // Force reset visual state
+            this.closeDial(true);
 
             requestAnimationFrame(() => {
                 this._continueStart(e, equationIndex, cardElement);
@@ -60,7 +58,6 @@ export default class RadialDialController {
 
     _continueStart(e, equationIndex, cardElement) {
         try {
-            // Resume audio
             try { SoundManager.resume(); } catch (e) { }
 
             this.state.active = true;
@@ -71,63 +68,57 @@ export default class RadialDialController {
 
             try { SoundManager.play('ui_dial_open'); } catch (e) { }
 
-            // Position
-            let dialX = window.innerWidth / 2;
-            let dialY = window.innerHeight - 150;
+            // Posición fija en CSS - solo guardamos para cálculos de ángulo
+            this.state.originX = window.innerWidth / 2;
+            this.state.originY = window.innerHeight - 220;
 
-            if (cardElement) {
-                const rect = cardElement.getBoundingClientRect();
-                dialX = rect.left + rect.width / 2;
-                dialY = rect.top - 120;
-            }
-
-            this.state.originX = dialX;
-            this.state.originY = dialY;
-
-            // Layout
-            const layout = this._getDialLayout(equationIndex);
-            this.state.originX += layout.offsetX;
-            this.state.originY += layout.offsetY;
+            const layout = this._getDialLayout();
             this.state.currentInnerMap = layout.innerMap;
             this.state.currentOuterMap = layout.outerMap;
 
-            // DOM Visuals
+            // DOM - NO TOCAR POSICIÓN (es fija en CSS)
             const dial = document.getElementById('radial-dial');
             if (dial) {
-                dial.style.left = dialX + 'px';
-                dial.style.top = dialY + 'px';
-                dial.style.transform = `translate(-50%, -50%) translate(${layout.offsetX}px, ${layout.offsetY}px)`;
 
                 dial.classList.remove('hidden');
                 void dial.offsetWidth;
                 dial.classList.add('active');
 
-                // Update Numbers
+                // Configurar todos los números con el layout estándar
                 dial.querySelectorAll('.dial-number').forEach(el => {
-                    el.classList.remove('active', 'wrong');
+                    el.classList.remove('active', 'wrong', 'confirmed');
+                    el.style.opacity = '0';
+                    el.style.display = 'none';
+                });
 
+                // MANGA TEXTS - Diferentes efectos por número
+                const mangaTexts = ['DON!!', 'BAM!!', 'POW!!', 'WHAM!!', 'BOOM!!', 'ZAP!!', 'BANG!!', 'CRASH!!', 'SMASH!!', 'KAPOW!!'];
+
+                // Mostrar solo los números del layout con EFECTOS MANGA
+                dial.querySelectorAll('.dial-number').forEach(el => {
                     let mapItem = layout.outerMap.find(m => m.val == el.dataset.value) ||
                         layout.innerMap.find(m => m.val == el.dataset.value);
 
                     if (mapItem) {
+                        // Asignar texto manga aleatorio pero consistente
+                        const mangaIndex = parseInt(el.dataset.value);
+                        el.setAttribute('data-manga-text', mangaTexts[mangaIndex % mangaTexts.length]);
+
                         el.style.setProperty('--angle', mapItem.ang + 'deg');
                         el.style.opacity = '1';
-                        el.style.display = '';
+                        el.style.display = 'flex';
                     }
                 });
             }
 
-            // Select Card in Logic
             const mathComp = this.mathGameLogic.getMathComponent();
             if (mathComp) mathComp.selectEquation(equationIndex);
 
-            // Listeners
             window.addEventListener('pointermove', this.handleMove);
             window.addEventListener('pointerup', this.handleEnd);
             window.addEventListener('pointercancel', this.handleEnd);
 
-            // Notify HUD refesh if needed (via event usually, but local logic handles selection)
-            document.dispatchEvent(new CustomEvent('hud:refresh')); // simple bridge
+            document.dispatchEvent(new CustomEvent('hud:refresh'));
 
         } catch (err) {
             console.error("Dial Continue Error:", err);
@@ -143,10 +134,9 @@ export default class RadialDialController {
         const dy = e.clientY - this.state.originY;
         const dist = Math.sqrt(dx * dx + dy * dy);
 
-        // Connector
         const connector = document.getElementById('dial-connector');
         if (connector) {
-            const centerOffset = 125;
+            const centerOffset = 150;
             connector.setAttribute('x1', centerOffset);
             connector.setAttribute('y1', centerOffset);
             connector.setAttribute('x2', centerOffset + dx);
@@ -154,7 +144,6 @@ export default class RadialDialController {
             connector.style.opacity = Math.min(1, dist / 50);
         }
 
-        // Ring Detection
         let angle = Math.atan2(dy, dx) * (180 / Math.PI);
         if (angle < 0) angle += 360;
 
@@ -163,11 +152,9 @@ export default class RadialDialController {
 
         if (dist > 25) {
             if (dist > 85) {
-                // Outer
                 selectedRing = 'outer';
                 this._checkRing(this.state.currentOuterMap, angle, 20, (val) => selectedValue = val);
             } else {
-                // Inner
                 selectedRing = 'inner';
                 this._checkRing(this.state.currentInnerMap, angle, 25, (val) => selectedValue = val);
             }
@@ -199,12 +186,13 @@ export default class RadialDialController {
         });
     }
 
-    _updateHighlight(val, ring) {
+    _updateHighlight(selectedVal, selectedRing) {
         const numbers = document.querySelectorAll('.dial-number');
         numbers.forEach(el => {
             const elValue = parseInt(el.dataset.value);
             const elRing = el.dataset.ring;
-            if (elValue === val && elRing === ring) {
+
+            if (elValue === selectedVal && elRing === selectedRing && el.style.display !== 'none') {
                 el.classList.add('active');
             } else {
                 el.classList.remove('active');
@@ -223,39 +211,49 @@ export default class RadialDialController {
 
                 const selectedEl = document.querySelector(`.dial-number[data-value="${this.state.selectedNumber}"][data-ring="${this.state.selectedRing}"]`);
 
-                // Validate
+                // MEGA EXPLOSION EFFECT
+                if (selectedEl) {
+                    selectedEl.classList.add('confirmed');
+
+                    // Screen shake
+                    const hud = document.getElementById('math-hud');
+                    if (hud) {
+                        hud.classList.add('shake-screen');
+                        setTimeout(() => hud.classList.remove('shake-screen'), 400);
+                    }
+
+                    // Flash overlay
+                    const flash = document.getElementById('flash-overlay');
+                    if (flash) {
+                        flash.classList.add('flash');
+                        setTimeout(() => flash.classList.remove('flash'), 100);
+                    }
+                }
+
                 const math = this.mathGameLogic.getMathComponent();
                 const isCorrect = math && math.checkAnswer(this.state.selectedNumber);
-
-                // Notify Main Game to handle results
-                // We pass 'fromDial: true' logic here or via event
-                // Ideally GameController listens to 'dial:input'
-                // But for now we invoke a callback or event that GameController handles
 
                 if (window.gameController) {
                     window.gameController.handleInput(this.state.selectedNumber, selectedEl || document.body, { fromDial: true });
                 }
 
-                if (!isCorrect && selectedEl) {
-                    // Wrong Feedback
-                    selectedEl.classList.add('wrong');
-                    setTimeout(() => selectedEl.classList.remove('wrong'), 200);
-
+                if (!isCorrect) {
+                    // Esperar a que termine la explosión
                     this.state.hideTimeout = setTimeout(() => {
                         this.closeDial();
-                    }, 250);
+                    }, 650);
 
-                    // Trigger Flee Animation
                     this._triggerFlee();
 
-                    // Regenerate Logic
                     setTimeout(() => {
                         if (window.gameController) window.gameController.regenerateEquations();
                     }, 700);
 
                 } else {
-                    // Correct
-                    this.closeDial();
+                    // Correcta - explosión y cierre
+                    setTimeout(() => {
+                        this.closeDial();
+                    }, 650);
                 }
 
             } else {
@@ -301,13 +299,13 @@ export default class RadialDialController {
         if (dial) {
             dial.classList.remove('active');
             dial.classList.add('hidden');
-            dial.style.transform = 'translate(-50%, -50%)';
+            // Sin manipulación de posición - es 100% fija en CSS
 
             const numbers = dial.querySelectorAll('.dial-number');
             numbers.forEach(n => {
-                n.classList.remove('active', 'wrong');
+                n.classList.remove('active', 'wrong', 'confirmed');
                 n.style.opacity = '1';
-                n.style.display = '';
+                n.style.display = 'flex';
             });
 
             const connector = document.getElementById('dial-connector');
@@ -332,28 +330,23 @@ export default class RadialDialController {
         window.removeEventListener('pointercancel', this.handleEnd);
     }
 
-    _getDialLayout(index) {
+    _getDialLayout() {
         const baseInner = [
-            { val: 1, ang: 225 }, { val: 2, ang: 255 },
-            { val: 3, ang: 285 }, { val: 4, ang: 315 }
+            { val: 1, ang: 225 },
+            { val: 2, ang: 270 },
+            { val: 3, ang: 315 },
+            { val: 4, ang: 180 }
         ];
+
         const baseOuter = [
-            { val: 5, ang: 200 }, { val: 6, ang: 228 },
-            { val: 7, ang: 256 }, { val: 8, ang: 284 },
-            { val: 9, ang: 312 }, { val: 0, ang: 340 }
+            { val: 5, ang: 200 },
+            { val: 6, ang: 228 },
+            { val: 7, ang: 256 },
+            { val: 8, ang: 284 },
+            { val: 9, ang: 312 },
+            { val: 0, ang: 340 }
         ];
 
-        let offsetX = 0, offsetY = 0, rotationShift = 0;
-
-        if (index === 0) {
-            offsetX = 60; rotationShift = 30;
-        } else if (index === 2) {
-            offsetX = -60; rotationShift = -30;
-        }
-
-        const mapInner = baseInner.map(item => ({ val: item.val, ang: (item.ang + rotationShift + 360) % 360 }));
-        const mapOuter = baseOuter.map(item => ({ val: item.val, ang: (item.ang + rotationShift + 360) % 360 }));
-
-        return { offsetX, offsetY, innerMap: mapInner, outerMap: mapOuter };
+        return { innerMap: baseInner, outerMap: baseOuter };
     }
 }
