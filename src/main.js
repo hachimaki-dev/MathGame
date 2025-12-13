@@ -983,9 +983,11 @@ function handleResultClick(number, btnElement, options = {}) {
     } else {
         // Incorrecto
 
-        // Only trigger Keypad FX if NOT from Dial (Dial uses Fleeing FX)
+        // GLOBAL FX: Always shake screen on error
+        triggerShatterEffect();
+
+        // Keypad/Card specific FX (only if NOT from Dial, to avoid conflicts)
         if (!options.fromDial) {
-            triggerShatterEffect();
             btnElement.classList.add('wrong');
             const selectedCard = document.querySelector('.equation-card.selected');
             if (selectedCard) {
