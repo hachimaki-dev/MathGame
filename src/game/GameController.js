@@ -328,6 +328,9 @@ export default class GameController {
 
         this.hudManager.refresh();
         EventBus.emit('math:correct');
+
+        // Regenerate equations based on new position
+        this.regenerateEquations();
     }
 
     _handleWrongAnswer(element, result, options) {

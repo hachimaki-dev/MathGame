@@ -44,6 +44,15 @@ export default class EquationCardsUI {
             };
 
             const formatEq = (equation) => {
+                // 1. Custom Display Override (Total Freedom)
+                if (equation.display) {
+                    if (typeof equation.display === 'object') {
+                        const lang = window.gameLanguage || 'es';
+                        return equation.display[lang] || equation.display['es'] || Object.values(equation.display)[0];
+                    }
+                    return equation.display;
+                }
+
                 if (equation.isMixed) {
                     // Assume structure (A op B) op2 C or similar
                     // Recursively format operands? 

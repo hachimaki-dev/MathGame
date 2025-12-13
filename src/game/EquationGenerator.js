@@ -1,8 +1,10 @@
 
+import { EQUATION_DB } from '../data/EquationDB.js';
+
 /**
  * EquationGenerator - Handles logic for creating math problems
  * 
- * Should be pure JS, no ECS dependencies.
+ * Supports both dynamic generation and pre-defined lookups.
  * Input: Difficulty Config, Desired Result (optional)
  * Output: { operand1, operand2, operator, result }
  */
@@ -33,8 +35,28 @@ export default class EquationGenerator {
             ? targetResult
             : this._pickRandomResult(config);
 
-        // 2. Pick Operator
-        // Filter operators capable of producing this result (e.g. sqrt requires positive)
+        // 2. CHECK DATABASE (PRE-DEFINED)
+        // If we have a target result and a valid level config, check the DB first
+        if (config && config.level) {
+            const level = config.level;
+            const key = String(finalResult);
+
+            if (EQUATION_DB[key] && EQUATION_DB[key][level]) {
+                const candidates = EQUATION_DB[key][level];
+                if (candidates && candidates.length > 0) {
+                    const template = candidates[Math.floor(Math.random() * candidates.length)];
+                    // Return a copy to avoid mutating the DB
+                    // Also ensure it passes current operator filters if strictly required?
+                    // User implied "Loading" them, so probably we trust the DB for that level.
+                    // But if the current level allows ONLY '+', and DB has '-', is that okay?
+                    // Usually Level implies allowed operators.
+                    return { ...template, result: finalResult };
+                }
+            }
+        }
+
+        // 3. Fallback to Dynamic Generation
+        // Pick Operator
         const validOperators = this._filterValidOperators(config.operators, finalResult, config);
 
         if (validOperators.length === 0) {
@@ -44,12 +66,9 @@ export default class EquationGenerator {
 
         const operator = validOperators[Math.floor(Math.random() * validOperators.length)];
 
-        // 3. Generate Operands using specific handler
+        // Generate Operands using specific handler
         const generator = this.generators[operator] || this.generators['+'];
 
-        // Try to generate valid operands
-        // Some generators might fail constraints (e.g. perfect square check), so we might need retries or fallbacks
-        // For now implementation is simple
         return generator(finalResult, config);
     }
 

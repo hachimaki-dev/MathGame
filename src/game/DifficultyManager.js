@@ -167,10 +167,12 @@ class DifficultyManager {
      */
     getCurrentConfig() {
         const base = DIFFICULTY_TIERS[this.currentLevel] || DIFFICULTY_TIERS[1];
+        const config = { ...base, level: this.currentLevel }; // Include level ID
+
         if (this.customOperators && this.customOperators.length > 0) {
-            return { ...base, operators: this.customOperators };
+            return { ...config, operators: this.customOperators };
         }
-        return base;
+        return config;
     }
 
     /**

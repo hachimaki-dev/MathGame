@@ -358,6 +358,14 @@ class MathComponent extends Component {
         const eq = this.equations[index];
         if (!eq) return '';
 
+        if (eq.display) {
+            if (typeof eq.display === 'object') {
+                const lang = window.gameLanguage || 'es';
+                return eq.display[lang] || eq.display['es'] || Object.values(eq.display)[0];
+            }
+            return eq.display;
+        }
+
         if (eq.operator === 'sqrt') {
             return `√${eq.operand1}`;
         }
