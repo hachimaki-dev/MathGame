@@ -397,18 +397,27 @@ function handleDialStart(e, equationIndex, cardElement) {
 
     dialState.active = true;
     dialState.targetIndex = equationIndex;
-    dialState.originX = e.clientX;
-    dialState.originY = e.clientY;
     dialState.selectedNumber = -1;
+    dialState.selectedRing = null;
+    dialState.lastSelectedRing = null;
 
     // Sound: Dial opening
     SoundManager.play('ui_dial_open');
 
-    // Visuals: Show Dial centered on pointer
+    // Position dial ABOVE the card element (center-top of card)
+    const cardRect = cardElement.getBoundingClientRect();
+    const dialX = cardRect.left + cardRect.width / 2;
+    const dialY = cardRect.top; // Top of the card
+
+    // Store origin for movement calculations
+    dialState.originX = dialX;
+    dialState.originY = dialY;
+
+    // Visuals: Show Dial centered above the equation
     const dial = document.getElementById('radial-dial');
     if (dial) {
-        dial.style.left = e.clientX + 'px';
-        dial.style.top = e.clientY + 'px';
+        dial.style.left = dialX + 'px';
+        dial.style.top = dialY + 'px';
         dial.classList.remove('hidden');
         // Force reflow for transition
         void dial.offsetWidth;
@@ -427,6 +436,7 @@ function handleDialStart(e, equationIndex, cardElement) {
     window.addEventListener('pointermove', handleDialMove);
     window.addEventListener('pointerup', handleDialEnd);
 }
+
 
 function handleDialMove(e) {
     if (!dialState.active) return;
@@ -447,59 +457,77 @@ function handleDialMove(e) {
         connector.style.opacity = Math.min(1, dist / 50);
     }
 
-    // Determine Number Selection - LEFT SIDE ARC LOGIC
-    // We mapped positions: i=0 at 240deg (Top-Left), i=9 at 120deg (Bottom-Left)
-    // Formula: angle = 240 - (i * (120/9))
-    // Inverse: i = (240 - angle) / (120 / 9)
+    // TWO-RING DETECTION SYSTEM - UPWARD ARC
+    // Inner Ring: 0, 1, 2 at radius ~55px
+    // Outer Ring: 3, 4, 5, 6, 7, 8, 9 at radius ~110px
 
-    // 1. Calculate Angle (0-360) where 0 is Right, 90 Down, etc.
+    // 1. Calculate Angle (0-360) where 0 is Right, 90 Down, 180 Left, 270 Up
     let angle = Math.atan2(dy, dx) * (180 / Math.PI); // -180 to 180
     if (angle < 0) angle += 360; // Normalize 0-360
 
-    // 2. Validate "Active Cone"
-    // Our target arc is roughly 120 deg to 240 deg.
-    // Let's allow a bit of buffer, say 100 to 260.
-    // If user is dragging to the RIGHT (e.g. angle < 90 or > 270), ignore/deselect.
+    // 2. Validate upper arc (roughly 180 to 360, or equivalently 210 to 330 for our spread)
+    // We use 180-360 range which is the upper half
+    const inUpperArc = (angle >= 180 && angle <= 360) || (angle >= 0 && angle <= 60);
 
-    // Simple check: is angle between 90 and 270? (The whole left hemisphere)
-    const inLeftHemisphere = (angle > 90 && angle < 270);
+    let selectedValue = -1;
+    let selectedRing = null;
 
-    let index = -1;
+    if (inUpperArc && dist > 25) {
+        // Normalize angle to our working range (210 to 330)
+        let workAngle = angle;
+        if (workAngle < 180) workAngle += 360; // Convert 0-60 to 360-420
 
-    if (dist > 30 && inLeftHemisphere) {
-        // Calculate raw index
-        const step = 120 / 9; // ~13.33 deg per number
-        // Clamp angle to our functional range [120, 240] for better snapping
-        let clampedAngle = Math.max(120, Math.min(240, angle));
+        // Clamp to our arc
+        workAngle = Math.max(210, Math.min(330, workAngle));
 
-        let rawIndex = (240 - clampedAngle) / step;
-        index = Math.round(rawIndex);
-
-        // Safety Clamp
-        index = Math.max(0, Math.min(9, index));
-    } else {
-        // Too close to center or wrong side
-        index = -1;
+        // Determine which ring based on distance
+        if (dist > 75) {
+            // OUTER RING (3-9, 7 numbers)
+            selectedRing = 'outer';
+            const step = 120 / 6; // 20 deg per number
+            let rawIndex = (workAngle - 210) / step;
+            let index = Math.round(rawIndex);
+            index = Math.max(0, Math.min(6, index));
+            selectedValue = 3 + index; // 3-9
+        } else if (dist > 25) {
+            // INNER RING (0-2, 3 numbers)
+            selectedRing = 'inner';
+            const step = 120 / 2; // 60 deg per number
+            let rawIndex = (workAngle - 210) / step;
+            let index = Math.round(rawIndex);
+            index = Math.max(0, Math.min(2, index));
+            selectedValue = index; // 0-2
+        }
     }
 
-    if (index !== dialState.selectedNumber) {
-        dialState.selectedNumber = index;
+    // Store the ring info for later use
+    dialState.selectedRing = selectedRing;
+
+    if (selectedValue !== dialState.selectedNumber || selectedRing !== dialState.lastSelectedRing) {
+        dialState.selectedNumber = selectedValue;
+        dialState.lastSelectedRing = selectedRing;
 
         // Sound: Number hover (only when selecting a new number)
-        if (index >= 0) {
-            SoundManager.playWithPitch('ui_dial_hover', index); // Higher pitch for higher numbers
+        if (selectedValue >= 0) {
+            SoundManager.playWithPitch('ui_dial_hover', selectedValue);
         }
 
-        // Highlight logic
+        // Highlight logic - highlight by value AND ring
         const numbers = document.querySelectorAll('.dial-number');
-        numbers.forEach((el, i) => {
-            if (i === index) el.classList.add('active');
-            else el.classList.remove('active');
+        numbers.forEach((el) => {
+            const elValue = parseInt(el.dataset.value);
+            const elRing = el.dataset.ring;
 
-            // Optional: Distance scaling or proximity effect could go here
+            if (elValue === selectedValue && elRing === selectedRing) {
+                el.classList.add('active');
+            } else {
+                el.classList.remove('active');
+            }
         });
     }
 }
+
+
 
 function handleDialEnd(e) {
     if (!dialState.active) return;
@@ -508,13 +536,6 @@ function handleDialEnd(e) {
     window.removeEventListener('pointerup', handleDialEnd);
 
     const dial = document.getElementById('radial-dial');
-    if (dial) {
-        dial.classList.remove('active');
-        // Delay hiding to show fade out
-        setTimeout(() => {
-            if (!dialState.active) dial.classList.add('hidden');
-        }, 150);
-    }
 
     // TRIGGER MATCH
     if (dialState.selectedNumber !== -1) {
@@ -523,23 +544,44 @@ function handleDialEnd(e) {
         // Sound: Confirm selection
         SoundManager.play('ui_dial_confirm');
 
-        // Manually trigger handleResultClick logic
-        // We need to create a mock button or reuse logic
-        // Let's copy the logic from handleResultClick to here or refactor.
-        // For minimal invasiveness, we call handleResultClick
-        // We need a dummy element for visual effects (button)
-        // Pass the dial number element as the "btn"
-        const selectedEl = document.querySelector(`.dial-number[data-value="${dialState.selectedNumber}"]`);
+        // Find the correct element based on value AND ring
+        const selectedEl = document.querySelector(`.dial-number[data-value="${dialState.selectedNumber}"][data-ring="${dialState.selectedRing}"]`);
 
-        // Refactor handleResultClick to accept any element or none?
-        // It uses btnElement for classList stuff.
+        // Check if answer is correct BEFORE closing dial
+        const math = entityManager.getComponent(mathEntityId, 'Math');
+        const isCorrect = math && math.checkAnswer(dialState.selectedNumber);
+
+        if (!isCorrect && selectedEl) {
+            // WRONG ANSWER - Show error feedback on dial BEFORE closing
+            selectedEl.classList.add('wrong');
+
+            // Keep dial visible for error feedback, then close
+            setTimeout(() => {
+                selectedEl.classList.remove('wrong');
+                closeDial();
+            }, 400);
+        } else {
+            // CORRECT - Close dial immediately
+            closeDial();
+        }
+
+        // Execute the match logic
         handleResultClick(dialState.selectedNumber, selectedEl || document.body);
     } else {
-        // Sound: Cancelled without selection
+        // No selection - just close
         SoundManager.play('ui_cancel');
+        closeDial();
     }
 
     dialState.active = false;
+}
+
+function closeDial() {
+    const dial = document.getElementById('radial-dial');
+    if (dial) {
+        dial.classList.remove('active');
+        dial.classList.add('hidden');
+    }
 }
 
 // ============================================
@@ -595,28 +637,45 @@ function createHUD() {
 
     injectHUDStyles();
 
-    // Generar Radial Dial (Oculto por defecto)
+    // Generar Radial Dial de DOBLE ANILLO - Despliega desde abajo hacia arriba
     const dialContainer = document.createElement('div');
     dialContainer.id = 'radial-dial';
     dialContainer.className = 'radial-dial hidden';
+
+    // TWO RING SYSTEM (despliega hacia arriba = semicírculo superior):
+    // Inner Ring: 0, 1, 2 (3 numbers) - Smaller, closer to center
+    // Outer Ring: 3, 4, 5, 6, 7, 8, 9 (7 numbers) - Larger, outer edge
+
+    const innerNumbers = [0, 1, 2];
+    const outerNumbers = [3, 4, 5, 6, 7, 8, 9];
+
+    // Radii for the rings
+    const outerRadius = 110; // Near edge of 250px dial
+    const innerRadius = 55;  // Inner ring
+
+    // Generate outer ring (top semicircle: 180deg to 0deg, going RIGHT)
+    // 7 numbers spread across 180 degrees
+    const outerHtml = outerNumbers.map((n, i) => {
+        // Distribute 7 numbers across 180 degrees (from 210 to 330, upper arc)
+        const angle = 210 + (i * (120 / 6));
+        return `<div class="dial-number dial-outer" style="--angle:${angle}deg; --radius:${outerRadius}px" data-value="${n}" data-ring="outer">${n}</div>`;
+    }).join('');
+
+    // Generate inner ring (top semicircle)
+    // 3 numbers spread across 120 degrees
+    const innerHtml = innerNumbers.map((n, i) => {
+        // Distribute 3 numbers across 120 degrees (from 210 to 330)
+        const angle = 210 + (i * (120 / 2));
+        return `<div class="dial-number dial-inner" style="--angle:${angle}deg; --radius:${innerRadius}px" data-value="${n}" data-ring="inner">${n}</div>`;
+    }).join('');
+
     dialContainer.innerHTML = `
         <div class="dial-center"></div>
-        <div class="dial-track"></div>
+        <div class="dial-track dial-track-outer"></div>
+        <div class="dial-track dial-track-inner"></div>
         <div class="dial-numbers">
-            ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n, i) => {
-        // Layout Concentrico Zig-Zag
-        // Indices Pares (0, 2...) -> Outer Ring
-        // Indices Impares (1, 3...) -> Inner Ring
-
-        const isOuter = (i % 2 === 0);
-        const radius = isOuter ? 110 : 70;
-
-        // Distribución Angular
-        // Range: 240 deg (Top Left) to 120 deg (Bottom Left)
-        const angle = 240 - (i * (120 / 9));
-
-        return `<div class="dial-number" style="--angle:${angle}deg; --radius:${radius}px" data-value="${n}">${n}</div>`;
-    }).join('')}
+            ${outerHtml}
+            ${innerHtml}
         </div>
         <svg class="dial-svg-overlay">
              <line id="dial-connector" x1="0" y1="0" x2="0" y2="0" stroke="var(--neon-lime)" stroke-width="2" />
@@ -924,94 +983,175 @@ function injectHUDStyles() {
             transition: width 0.1s linear;
         }
 
-        /* BOUNTY CARDS (Stacked Equations - Vertical List) */
+        /* MANGA IMPACT EQUATIONS - BOTTOM HORIZONTAL LAYOUT */
         .bounty-track {
             position: absolute;
-            top: 15%;
-            bottom: auto;
+            bottom: 20px;
+            left: 10px;
             right: 10px;
-            width: 200px;
-            /* height: auto; */
+            width: auto;
             display: flex; 
-            flex-direction: column;
-            gap: 10px; /* Space between cards */
+            flex-direction: row;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 15px;
             perspective: 1000px;
             pointer-events: none;
         }
-        
-        /* Modificadores de lado para el stack */
-        #math-hud.hud-left .bounty-track {
-            right: auto;
-            left: 10px;
-        }
 
         .equation-card {
-            background: var(--neon-bg);
-            border: 2px solid var(--neon-gray);
-            color: var(--neon-gray);
-            padding: 15px 10px;
-            width: 100%;
-            height: 60px; /* Smaller compact height */
+            /* NO BOXES - Pure Text Impact */
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0;
+            
+            /* MANGA TYPOGRAPHY */
+            font-family: 'Impact', 'Arial Black', sans-serif;
+            font-weight: 900;
+            font-style: italic;
+            color: rgba(255, 255, 255, 0.4);
+            text-shadow: 
+                2px 2px 0 rgba(0,0,0,0.8),
+                -1px -1px 0 rgba(0,0,0,0.5);
+            
+            /* Small/Inactive State */
+            font-size: 22px;
+            letter-spacing: -1px;
+            white-space: nowrap;
+            
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 18px;
-            font-weight: bold;
-            box-shadow: 0 5px 15px rgba(0,0,0,0.5);
-            transition: all 0.3s ease;
             cursor: pointer;
             position: relative;
             pointer-events: auto;
             user-select: none;
             
-            /* No more deck stacking transforms */
-            opacity: 0.8;
+            /* Dynamic transitions */
+            transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform: scale(0.85);
+            transform-origin: center bottom;
+        }
+
+        /* CENTER/FOCUS Equation - THE BIG ONE */
+        .equation-card.eq-focus {
+            color: #ffffff;
+            font-size: 32px;
+            letter-spacing: 2px;
+            transform: scale(1);
+            text-shadow: 
+                3px 3px 0 var(--neon-pink),
+                6px 6px 0 rgba(255, 0, 85, 0.5),
+                0 0 30px rgba(255, 255, 255, 0.5),
+                0 0 60px var(--neon-pink);
+            filter: drop-shadow(0 0 10px rgba(255,255,255,0.3));
+        }
+
+        /* SELECTED - MAXIMUM IMPACT "DON!!" */
+        .equation-card.selected {
+            color: var(--neon-lime) !important;
+            font-size: 36px !important;
+            letter-spacing: 3px;
+            transform: scale(1.1) translateY(-10px) !important;
+            text-shadow: 
+                4px 4px 0 #000,
+                8px 8px 0 var(--neon-pink),
+                0 0 40px var(--neon-lime),
+                0 0 80px var(--neon-lime) !important;
+            z-index: 10;
+            animation: impactPulseBottom 0.5s ease-out;
+        }
+        
+        /* Impact burst animation for bottom layout */
+        @keyframes impactPulseBottom {
+            0% { transform: scale(1.3) translateY(-20px); filter: brightness(2); }
+            50% { transform: scale(1.05) translateY(-5px); }
+            100% { transform: scale(1.1) translateY(-10px); filter: brightness(1); }
+        }
+        
+        /* Speed lines above selected (going upward) */
+        .equation-card.selected::before {
+            content: '';
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            width: 4px;
+            height: 60px;
+            background: linear-gradient(to top, var(--neon-lime), transparent);
+            transform: translateX(-50%);
+            opacity: 0.7;
+            animation: speedLineUp 0.3s ease-out;
+        }
+        
+        .equation-card.selected::after {
+            content: '';
+            position: absolute;
+            bottom: 100%;
+            left: 30%;
+            width: 2px;
+            height: 40px;
+            background: linear-gradient(to top, rgba(255,255,255,0.5), transparent);
+            animation: speedLineUp 0.4s ease-out 0.05s;
+        }
+        
+        @keyframes speedLineUp {
+            0% { height: 0; opacity: 1; }
+            100% { height: 60px; opacity: 0; }
+        }
+
+        /* Hover gives a hint */
+        .equation-card:hover:not(.selected):not(.eq-focus) {
+            color: rgba(255, 255, 255, 0.7);
             transform: scale(0.95);
         }
 
-        /* Hover/Top effect */
-        .equation-card:hover {
-            border-color: var(--neon-lime);
-            opacity: 1;
-            transform: scale(1);
-        }
-
-        .equation-card.selected {
-            background: var(--neon-pink);
-            color: var(--neon-bg);
-            border-color: var(--neon-white);
-            transform: scale(1.05) translateX(-10px) !important;
-            z-index: 10;
-        }
-
-        /* RADIAL DIAL Styles */
+        /* RADIAL DIAL Styles - Deploys UPWARD from anchor point */
         #radial-dial {
             position: fixed;
             top: 0; left: 0;
             width: 250px;
             height: 250px;
-            transform: translate(-50%, -50%) scale(0); /* Centered on mouse initially scale 0 */
-            pointer-events: none; /* Let clicks pass logic handles interaction */
+            /* Anchor at bottom-center, so dial expands upward */
+            transform: translate(-50%, -100%) scale(0);
+            transform-origin: center bottom;
+            pointer-events: none;
             z-index: 9999;
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.1s;
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.15s;
             opacity: 0;
         }
         
         #radial-dial.active {
-            transform: translate(-50%, -50%) scale(1);
+            transform: translate(-50%, -100%) scale(1);
             opacity: 1;
         }
         
+        #radial-dial.hidden {
+            display: none;
+        }
+        
+        /* Two-ring track system */
         .dial-track {
             position: absolute;
-            width: 100%; height: 100%;
             border-radius: 50%;
-            border: 2px solid rgba(255, 255, 255, 0.1);
-            background: radial-gradient(circle, rgba(0,0,0,0.8) 20%, transparent 70%);
-            box-shadow: 0 0 30px rgba(0,255,255,0.1);
+            border: 2px solid rgba(255, 255, 255, 0.15);
+            background: transparent;
+        }
+        
+        .dial-track-outer {
+            width: 100%; height: 100%;
+            background: radial-gradient(circle, transparent 60%, rgba(0,0,0,0.8) 70%, rgba(0,0,0,0.9) 100%);
+            box-shadow: 0 0 40px rgba(0,255,255,0.1), inset 0 0 60px rgba(0,0,0,0.5);
+        }
+        
+        .dial-track-inner {
+            width: 55%; height: 55%;
+            top: 22.5%; left: 22.5%;
+            border-color: rgba(255, 0, 85, 0.3);
+            background: radial-gradient(circle, rgba(0,0,0,0.9) 30%, rgba(20,10,30,0.8) 100%);
         }
         
         .dial-center {
@@ -1019,7 +1159,7 @@ function injectHUDStyles() {
             width: 20px; height: 20px;
             background: var(--neon-pink);
             border-radius: 50%;
-            box-shadow: 0 0 10px var(--neon-pink);
+            box-shadow: 0 0 15px var(--neon-pink);
             z-index: 2;
         }
         
@@ -1031,43 +1171,63 @@ function injectHUDStyles() {
         .dial-number {
             position: absolute;
             top: 50%; left: 50%;
-            width: 40px; height: 40px;
-            margin-left: -20px; margin-top: -20px;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 20px;
-            color: var(--neon-lime);
-            text-shadow: 0 0 5px var(--neon-lime);
+            font-weight: bold;
+            text-shadow: 0 0 5px currentColor;
             /* Trigonometry for positioning with Variable Radius */
             transform: rotate(var(--angle)) translate(var(--radius)) rotate(calc(var(--angle) * -1));
             background: rgba(0,0,0,0.7);
-            border: 1px solid var(--neon-lime);
             border-radius: 50%;
             transition: all 0.1s;
+        }
+        
+        /* Outer ring numbers - larger */
+        .dial-number.dial-outer {
+            width: 38px; height: 38px;
+            margin-left: -19px; margin-top: -19px;
+            font-size: 18px;
+            color: var(--neon-lime);
+            border: 2px solid var(--neon-lime);
+        }
+        
+        /* Inner ring numbers - smaller, different color */
+        .dial-number.dial-inner {
+            width: 32px; height: 32px;
+            margin-left: -16px; margin-top: -16px;
+            font-size: 15px;
+            color: var(--neon-pink);
+            border: 2px solid var(--neon-pink);
         }
         
         .dial-number.active {
             background: var(--neon-lime);
             color: #000;
-            transform: rotate(var(--angle)) translate(calc(var(--radius) + 10px)) rotate(calc(var(--angle) * -1)) scale(1.3);
-            box-shadow: 0 0 20px var(--neon-lime);
+            border-color: #fff;
+            transform: rotate(var(--angle)) translate(calc(var(--radius) + 8px)) rotate(calc(var(--angle) * -1)) scale(1.25);
+            box-shadow: 0 0 25px var(--neon-lime);
             z-index: 10;
+        }
+        
+        .dial-number.dial-inner.active {
+            background: var(--neon-pink);
+            box-shadow: 0 0 25px var(--neon-pink);
         }
 
         .dial-number.wrong {
             background: var(--neon-pink);
             color: #fff;
-            transform: rotate(var(--angle)) translate(calc(var(--radius) + 10px)) rotate(calc(var(--angle) * -1)) scale(1.2);
-            box-shadow: 0 0 20px var(--neon-pink);
+            transform: rotate(var(--angle)) translate(calc(var(--radius) + 8px)) rotate(calc(var(--angle) * -1)) scale(1.2);
+            box-shadow: 0 0 25px var(--neon-pink);
             z-index: 10;
-            animation: shake 0.4s ease-in-out;
+            animation: dialShake 0.4s ease-in-out;
         }
 
-        @keyframes shake {
-            0%, 100% { margin-left: -20px; }
-            25% { margin-left: -25px; }
-            75% { margin-left: -15px; }
+        @keyframes dialShake {
+            0%, 100% { margin-left: -19px; }
+            25% { margin-left: -24px; }
+            75% { margin-left: -14px; }
         }
 
         .dial-svg-overlay {
@@ -1184,24 +1344,28 @@ function renderEquationsHUD() {
     const currentCards = Array.from(container.children).map(c => c.textContent);
     container.innerHTML = '';
 
-    // Render stack (reversed visual order handled by CSS or flex-reverse, 
-    // but here we just append index-based)
+    // Determinar cuál ecuación tiene el "focus" (la grande)
+    // Si hay una seleccionada, esa es el focus. Si no, es la del medio.
+    const totalEqs = math.equations.length;
+    const focusIndex = math.selectedIndex >= 0 ? math.selectedIndex : Math.floor(totalEqs / 2);
+
+    // Render stack - MANGA IMPACT STYLE
     math.equations.forEach((eq, index) => {
         const card = document.createElement('div');
         const isSelected = index === math.selectedIndex;
-        card.className = `equation-card${isSelected ? ' selected' : ''}`;
+        const isFocus = index === focusIndex && !isSelected;
+
+        // Build class list
+        let classes = 'equation-card';
+        if (isSelected) classes += ' selected';
+        else if (isFocus) classes += ' eq-focus';
+
+        card.className = classes;
         card.dataset.index = index;
 
+        // MANGA STYLE - Just the equation text, bold and direct
         const textContent = `${eq.operand1} ${eq.operator} ${eq.operand2} = ?`;
-
-        const text = document.createElement('div');
-        text.className = 'equation-text';
-        text.innerHTML = `
-            <span style="display:inline-block; transform:skewX(${isLeft ? -15 : 15}deg)">${eq.operand1}</span>
-            <span style="color:var(--neon-pink); display:inline-block; transform:skewX(${isLeft ? -15 : 15}deg)">${eq.operator}</span>
-            <span style="display:inline-block; transform:skewX(${isLeft ? -15 : 15}deg)">${eq.operand2}</span>
-        `;
-        card.appendChild(text);
+        card.textContent = textContent;
 
         // INPUT LOGIC: Pointer Down starts the specific Dial interaction
         card.addEventListener('pointerdown', (e) => {
@@ -1211,16 +1375,17 @@ function renderEquationsHUD() {
 
         container.appendChild(card);
 
-        // Animación de entrada si es nueva
+        // Animación de entrada tipo IMPACTO si es nueva
         if (!currentCards.includes(textContent)) {
-            // Animar entrada "desde el mazo" (abajo o side)
+            // Manga impact entrance
             gsap.fromTo(card,
-                { y: 50, opacity: 0, scale: 0.8 },
-                { y: 0, opacity: Math.max(0.2, 1 - index * 0.2), scale: 1 - index * 0.05, duration: 0.4, ease: "back.out(1.2)", delay: index * 0.05 }
+                { x: isLeft ? -100 : 100, opacity: 0, scale: 0.5, rotation: isLeft ? 10 : -10 },
+                { x: 0, opacity: 1, scale: 1, rotation: 0, duration: 0.35, ease: "back.out(1.7)", delay: index * 0.08 }
             );
         }
     });
 }
+
 
 function updateHUD() {
     const math = entityManager.getComponent(mathEntityId, 'Math');

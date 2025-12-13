@@ -142,6 +142,17 @@ class MathComponent extends Component {
     }
 
     /**
+     * Verifica si una respuesta es correcta SIN modificar el estado del juego
+     * Usado para preview de feedback visual
+     */
+    checkAnswer(resultValue) {
+        if (this.selectedIndex < 0) return false;
+        const eq = this.equations[this.selectedIndex];
+        return eq && eq.result === resultValue;
+    }
+
+
+    /**
      * Intenta emparejar el resultado con la ecuación seleccionada
      * @returns {Object} { correct: boolean, resultValue?: number }
      */
