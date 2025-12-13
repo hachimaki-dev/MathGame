@@ -83,4 +83,44 @@ export default class VisualEffects {
             );
         }
     }
+
+    static showToast(message, type = 'info') {
+        const toast = document.createElement('div');
+        toast.className = `game-toast ${type}`;
+        toast.textContent = message;
+
+        // Inline styles for now, but should ideally move to CSS
+        Object.assign(toast.style, {
+            position: 'absolute',
+            top: '80%',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            padding: '10px 20px',
+            background: 'rgba(0, 0, 0, 0.8)',
+            color: '#fff',
+            borderRadius: '20px',
+            border: '2px solid #fff',
+            fontFamily: 'monospace',
+            fontSize: '16px',
+            zIndex: '2000',
+            textAlign: 'center',
+            boxShadow: '0 0 10px rgba(255, 255, 255, 0.5)',
+            pointerEvents: 'none'
+        });
+
+        document.body.appendChild(toast);
+
+        gsap.fromTo(toast,
+            { y: 20, opacity: 0 },
+            { y: 0, opacity: 1, duration: 0.3, ease: 'back.out(1.7)' }
+        );
+
+        gsap.to(toast, {
+            y: -20,
+            opacity: 0,
+            duration: 0.3,
+            delay: 1.5,
+            onComplete: () => toast.remove()
+        });
+    }
 }

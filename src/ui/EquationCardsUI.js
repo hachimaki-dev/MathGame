@@ -27,11 +27,59 @@ export default class EquationCardsUI {
             if (isSelected) classes += ' selected';
             else if (isFocus) classes += ' eq-focus';
 
+            // Special Types Classes
+            if (eq.type === 'URGENT') classes += ' eq-urgent';
+            if (eq.type === 'BONUS') classes += ' eq-bonus';
+            if (eq.type === 'CURSED') classes += ' eq-cursed';
+
             card.className = classes;
             card.dataset.index = index;
 
-            const textContent = `${eq.operand1} ${eq.operator} ${eq.operand2} = ?`;
+            // Mixed Operation Formatting Helper
+            const formatOp = (op) => {
+                if (op === 'sqrt') return '√';
+                if (op === '×') return '×';
+                if (op === '/') return '÷';
+                return op;
+            };
+
+            const formatEq = (equation) => {
+                if (equation.isMixed) {
+                    // Assume structure (A op B) op2 C or similar
+                    // Recursively format operands? 
+                    // Current EquationGenerator structure: { operand1: {op1...}, operand2: ..., operator: ... }
+                    // We need a robust recursor
+                    const renderPart = (part) => {
+                        if (typeof part === 'object' && part.operator) {
+                            return `(${renderPart(part.operand1)} ${formatOp(part.operator)} ${renderPart(part.operand2)})`;
+                        }
+                        return part;
+                    };
+                    return `${renderPart(equation.operand1)} ${formatOp(equation.operator)} ${renderPart(equation.operand2)}`;
+                }
+
+                // Native simple formatting
+                if (equation.operator === 'sqrt') return `√${equation.operand1}`;
+                return `${equation.operand1} ${formatOp(equation.operator)} ${equation.operand2}`;
+            };
+
+            const textContent = `${formatEq(eq)} = ?`;
             card.textContent = textContent;
+
+            // Special Visuals Injections
+            if (eq.type === 'URGENT') {
+                const timerBar = document.createElement('div');
+                timerBar.className = 'eq-timer-bar';
+                const pct = Math.max(0, (eq.timer / 10.0) * 100);
+                timerBar.style.width = `${pct}%`;
+                card.appendChild(timerBar);
+            }
+            if (eq.type === 'BONUS') {
+                const badge = document.createElement('div');
+                badge.className = 'eq-badge';
+                badge.textContent = 'BONUS';
+                card.appendChild(badge);
+            }
 
             // Input Logic
             card.addEventListener('pointerdown', (e) => {

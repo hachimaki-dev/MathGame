@@ -22,6 +22,17 @@ class BlockSelectSystem extends System {
         this.playerId = null;
         this.mathEntityId = null;
 
+        // Selection Mode
+        this.isSelectionMode = false;
+        this.selectionCandidates = []; // Array of { entityId, blockPos }
+        this.selectedBlock = null;     // The currently highlighted candidate
+        this.selectedIndex = 0;
+        this.onSelectCallback = null;
+
+        // Touch tracking
+        this.touchStartX = 0;
+        this.touchStartY = 0;
+
         // Bind eventos
         this.bindEvents();
     }
@@ -31,19 +42,132 @@ class BlockSelectSystem extends System {
         this.mathEntityId = mathEntityId;
     }
 
+    /**
+     * Enables selection mode for specific candidate blocks
+     * @param {Array} candidates - Array of objects with { entityId, blockPos }
+     * @param {Function} callback - Called with (selectedBlock) when user chooses
+     */
+    enableSelectionMode(candidates, callback) {
+        this.isSelectionMode = true;
+        this.selectionCandidates = candidates;
+        this.onSelectCallback = callback;
+
+        // Auto-select the first candidate (closest)
+        this.selectedIndex = 0;
+        if (candidates.length > 0) {
+            this.selectedBlock = candidates[0];
+        }
+
+        // Highlight candidates (simple flag for now, renderer handles visuals if updated)
+        // Ideally we emit an event so other systems can show effects
+        EventBus.emit('selection:started', {
+            candidates: candidates,
+            initialSelection: this.selectedBlock ? this.selectedBlock.entityId : null
+        });
+    }
+
+    cycleSelection(direction) {
+        if (!this.isSelectionMode || this.selectionCandidates.length === 0) return;
+
+        this.selectedIndex += direction;
+
+        // Wrap around
+        if (this.selectedIndex < 0) {
+            this.selectedIndex = this.selectionCandidates.length - 1;
+        } else if (this.selectedIndex >= this.selectionCandidates.length) {
+            this.selectedIndex = 0;
+        }
+
+        this.selectedBlock = this.selectionCandidates[this.selectedIndex];
+        console.log('🔄 Cycling selection to index', this.selectedIndex);
+
+        EventBus.emit('selection:changed', { entityId: this.selectedBlock.entityId });
+    }
+
+    disableSelectionMode() {
+        this.isSelectionMode = false;
+        this.selectionCandidates = [];
+        this.selectedBlock = null;
+        this.onSelectCallback = null;
+        EventBus.emit('selection:ended');
+    }
+
     bindEvents() {
-        const canvasEl = document.getElementById('game-canvas');
+        const canvasEl = document.getElementById('game-container'); // Keep for mouse clicks
         if (!canvasEl) return;
 
-        // Click
+        // Click (Mouse & Touch Tap)
         canvasEl.addEventListener('click', (e) => this.handleClick(e));
 
+        // --- GLOBAL GESTURES (Mouse & Touch) ---
+
+        const onInputStart = (x, y) => {
+            this.touchStartX = x;
+            this.touchStartY = y;
+        };
+
+        const onInputEnd = (x, y) => {
+            if (this.isSelectionMode) {
+                this.handleSwipe(x, y);
+            }
+        };
+
         // Touch
-        canvasEl.addEventListener('touchend', (e) => {
-            e.preventDefault();
-            const touch = e.changedTouches[0];
-            this.handleClick(touch);
+        document.addEventListener('touchstart', (e) => {
+            if (e.changedTouches.length > 0) {
+                onInputStart(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+            }
+        }, { passive: true });
+
+        document.addEventListener('touchmove', (e) => {
+            if (this.isSelectionMode) {
+                e.preventDefault(); // Prevent scroll
+            }
+        }, { passive: false });
+
+        document.addEventListener('touchend', (e) => {
+            if (e.changedTouches.length > 0) {
+                onInputEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+            }
         });
+
+        // Mouse (Simulate Swipe)
+        document.addEventListener('mousedown', (e) => {
+            onInputStart(e.clientX, e.clientY);
+        });
+
+        document.addEventListener('mouseup', (e) => {
+            onInputEnd(e.clientX, e.clientY);
+        });
+    }
+
+    handleSwipe(endX, endY) {
+        // Delta from start
+        const dx = endX - this.touchStartX;
+        const dy = endY - this.touchStartY;
+
+        // Min swipe distance
+        const minSwipe = 40;
+
+        // Only trigger if significant movement
+        if (Math.abs(dx) > minSwipe || Math.abs(dy) > minSwipe) {
+
+            if (Math.abs(dx) > Math.abs(dy)) {
+                // Horizontal Swipe - Cycle Selection
+                if (dx > 0) {
+                    this.cycleSelection(-1); // Right -> Prev
+                } else {
+                    this.cycleSelection(1);  // Left -> Next
+                }
+            } else {
+                // Vertical Swipe
+                if (dy < 0) {
+                    // Swipe UP -> CONFIRM
+                    console.log('👆 Swipe UP Detected - Confirming');
+                    this.confirmCurrentSelection();
+                }
+            }
+        }
     }
 
     handleClick(e) {
@@ -66,52 +190,97 @@ class BlockSelectSystem extends System {
     }
 
     findClickedBlock(screenX, screenY) {
-        const entities = this.getEntities();
+        // If in selection mode, use ONLY candidates
+        const entitiesToCheck = this.isSelectionMode
+            ? this.selectionCandidates.map(c => c.entityId)
+            : this.getEntities();
+
+        // If NOT in selection mode, we verify range usually.
+        // If IN selection mode, candidates are already pre-validated by GameController.
+
         const playerPos = this.getComponent(this.playerId, 'IsoPosition');
         const playerRange = this.getComponent(this.playerId, 'Range');
 
-        if (!playerPos || !playerRange) return;
+        if (!playerPos) return;
 
-        // Buscar el bloque más cercano al click
         let closestBlock = null;
         let closestDist = Infinity;
 
-        for (const entityId of entities) {
+        // Iterate over entities (or candidates)
+        for (const entityId of entitiesToCheck) {
             const blockPos = this.getComponent(entityId, 'IsoPosition');
             const numberBlock = this.getComponent(entityId, 'NumberBlock');
 
             if (!blockPos || !numberBlock) continue;
 
-            // Verificar si está en rango
-            if (!playerRange.isInRange(
-                playerPos.gridX, playerPos.gridY, playerPos.gridZ,
-                blockPos.gridX, blockPos.gridY, blockPos.gridZ
-            )) continue;
+            // In normal mode, verify range. In selection mode, assume valid.
+            if (!this.isSelectionMode && playerRange) {
+                if (!playerRange.isInRange(
+                    playerPos.gridX, playerPos.gridY, playerPos.gridZ,
+                    blockPos.gridX, blockPos.gridY, blockPos.gridZ
+                )) continue;
+            }
 
-            // Calcular posición en pantalla del bloque
+            // Calculate screen pos
             const blockScreen = this.isoRenderSystem.gridToScreen(
                 blockPos.gridX, blockPos.gridY, blockPos.gridZ
             );
-
-            // Aplicar offset de cámara
             const finalX = blockScreen.x + this.isoRenderSystem.cameraX;
             const finalY = blockScreen.y + this.isoRenderSystem.cameraY;
 
-            // Distancia al click
             const dx = screenX - finalX;
             const dy = screenY - finalY;
-            const dist = Math.sqrt(dx * dx + dy * dy);
+            // Adjust hit area for selection mode (account for arrow height roughly?)
+            const hitY = this.isSelectionMode ? dy + 15 : dy;
+            const dist = Math.sqrt(dx * dx + hitY * hitY);
 
-            // Umbral de click (tamaño del tile)
-            if (dist < 12 && dist < closestDist) {
+            const hitRadius = this.isSelectionMode ? 30 : 14;
+
+            if (dist < hitRadius && dist < closestDist) { // larger hit area
                 closestDist = dist;
                 closestBlock = { entityId, numberBlock, blockPos };
             }
         }
 
-        // Bloque encontrado
         if (closestBlock) {
-            this.selectBlock(closestBlock);
+            if (this.isSelectionMode) {
+                this.handleSelection(closestBlock);
+            } else {
+                // Determine logic for normal click? 
+                // Currently normal click does "selectBlock" which tries to solve math.
+                // But the user asked for teleport choice AFTER solving.
+                // So maybe normal clicks are just for movement?
+                // The original code used clicks to SOLVE equations directly by clicking tiles?
+                // "Si el número coincide con el resultado, el jugador se teletransporta"
+                this.selectBlock(closestBlock);
+            }
+        }
+    }
+
+    handleSelection(block) {
+        // Switch Active Selection instead of confirming
+        this.selectedBlock = block;
+
+        // Update index to match manual selection
+        const index = this.selectionCandidates.findIndex(c => c.entityId === block.entityId);
+        if (index !== -1) {
+            this.selectedIndex = index;
+        }
+
+        console.log('🎯 Switched selection to:', block.blockPos);
+
+        // Notify Renderer to update arrow
+        EventBus.emit('selection:changed', { entityId: block.entityId });
+    }
+
+    /**
+     * Confirms the currently selected block and executes callback
+     */
+    confirmCurrentSelection() {
+        if (this.isSelectionMode && this.selectedBlock && this.onSelectCallback) {
+            console.log('✅ Confirming selection:', this.selectedBlock.blockPos);
+            this.onSelectCallback(this.selectedBlock);
+            this.disableSelectionMode();
         }
     }
 
@@ -119,17 +288,19 @@ class BlockSelectSystem extends System {
         const math = this.getComponent(this.mathEntityId, 'Math');
         if (!math) return;
 
+        // Logic for "Clicking a tile to answer" (Legacy/Alternate input)
         const selectedNumber = block.numberBlock.number;
 
-        // Verificar respuesta
         if (selectedNumber === math.result) {
-            // ¡Correcto! Teletransportar
+            // Check if there are multiple options?
+            // If the user manually CLICKED a tile, they made a choice!
+            // So we should just teleport to THAT tile.
+
             this.teleportTo(block.blockPos);
             math.correctCount++;
             math.generateNew();
             EventBus.emit('math:correct', { answer: selectedNumber });
         } else {
-            // Incorrecto
             math.wrongCount++;
             block.numberBlock.isWrong = true;
             setTimeout(() => { block.numberBlock.isWrong = false; }, 300);
@@ -141,7 +312,6 @@ class BlockSelectSystem extends System {
         const playerPos = this.getComponent(this.playerId, 'IsoPosition');
         if (!playerPos) return;
 
-        // Animación simple: mover directamente
         playerPos.gridX = targetPos.gridX;
         playerPos.gridY = targetPos.gridY;
         playerPos.gridZ = targetPos.gridZ;

@@ -144,4 +144,43 @@ export default class DungeonManager {
         }
         return Array.from(numbers);
     }
+
+    /**
+     * Finds ALL blocks with a specific number within range of the player
+     * Returns array of objects { blockPos, dist } sorted by distance
+     */
+    findAllBlocksWithNumber(number, playerPos, playerRange) {
+        if (!playerPos || !playerRange) return [];
+
+        const blocks = this.entityManager.query('NumberBlock', 'IsoPosition');
+        const candidates = [];
+
+        for (const blockId of blocks) {
+            const blockPos = this.entityManager.getComponent(blockId, 'IsoPosition');
+            const numberBlock = this.entityManager.getComponent(blockId, 'NumberBlock');
+
+            if (!blockPos || !numberBlock) continue;
+            if (numberBlock.number !== number) continue;
+
+            if (!playerRange.isInRange(
+                playerPos.gridX, playerPos.gridY, playerPos.gridZ,
+                blockPos.gridX, blockPos.gridY, blockPos.gridZ
+            )) continue;
+
+            const dx = blockPos.gridX - playerPos.gridX;
+            const dy = blockPos.gridY - playerPos.gridY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            candidates.push({
+                entityId: blockId,
+                blockPos: blockPos,
+                dist: dist
+            });
+        }
+
+        // Sort by distance (closest first)
+        candidates.sort((a, b) => a.dist - b.dist);
+
+        return candidates;
+    }
 }

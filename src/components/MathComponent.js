@@ -6,6 +6,7 @@
  */
 
 import Component from '../ecs/Component.js';
+import EquationGenerator from '../game/EquationGenerator.js';
 
 class MathComponent extends Component {
     static type = 'Math';
@@ -17,6 +18,9 @@ class MathComponent extends Component {
         // Ahora son objetos: { id, operand1, operand2, operator, result, type, strategy, bonus }
         this.equations = [];
         this.maxEquations = 3;
+
+        // Generator instance
+        this.generator = new EquationGenerator();
 
         // Estrategias asignadas a cada slot
         // Slot 0: ADJACENT (1-2 tiles)
@@ -162,8 +166,17 @@ class MathComponent extends Component {
             }
         }
 
-        // 3. Generar operandos
-        const equation = this._constructEquation(targetResult, config);
+        // 3. Generar operandos usando el Generator
+        const equation = this.generator.generate(config, targetResult);
+
+        // Debug fallback
+        if (!equation) {
+            console.error("Generator failed to produce equation for", targetResult);
+            return {
+                operand1: 0, operand2: targetResult, operator: '+', result: targetResult,
+                type: 'NORMAL', strategy, bonus: {}, id: Math.random().toString(36).substr(2, 9)
+            };
+        }
 
         return {
             ...equation,
@@ -174,126 +187,7 @@ class MathComponent extends Component {
         };
     }
 
-    _constructEquation(targetResult, config) {
-        const operators = config.operators || ['+', '-'];
-        let operator = operators[Math.floor(Math.random() * operators.length)];
-
-        // Restricción: Números negativos requieren resta si no se permiten ops complejos que den negativos
-        if (targetResult < 0 && !operators.includes('-') && !operators.includes('%')) {
-            targetResult = Math.abs(targetResult);
-        }
-
-        let a, b;
-        const opMax = config.operandMax ?? 9;
-        const opMin = config.operandMin ?? 0;
-
-        // Intentar construir ecuación válida hasta 5 veces
-        for (let i = 0; i < 5; i++) {
-            // Re-roll operator
-            operator = operators[Math.floor(Math.random() * operators.length)];
-
-            if (operator === '+') {
-                // target = a + b
-                // a <= target (si positivo). Si target negativo, imposible con sumas de positivos.
-                // Asumimos operandos positivos por ahora salvo configuración experta?
-                // Mantenemos lógica simple: a y b positivos.
-                if (targetResult < 0) continue;
-
-                a = Math.floor(Math.random() * Math.min(targetResult, opMax + 1));
-                b = targetResult - a;
-                if (b <= opMax && b >= 0) break;
-            }
-            else if (operator === '-') {
-                // target = a - b  => a = target + b
-                const minB = targetResult < 0 ? Math.abs(targetResult) : 0;
-                b = Math.floor(Math.random() * (opMax - minB + 1)) + minB;
-                a = targetResult + b;
-                if (a <= opMax && a >= 0) break;
-            }
-            else if (operator === '×') {
-                // target = a * b
-                // Buscar factores
-                const absT = Math.abs(targetResult);
-                if (absT === 0) { a = Math.floor(Math.random() * opMax); b = 0; break; }
-                const factors = [];
-                for (let k = 1; k <= Math.sqrt(absT); k++) {
-                    if (absT % k === 0) {
-                        if (k <= opMax && (absT / k) <= opMax) factors.push(k);
-                    }
-                }
-                if (factors.length > 0) {
-                    a = factors[Math.floor(Math.random() * factors.length)];
-                    b = absT / a;
-                    if (targetResult < 0) b = -b; // Uno negativo
-                    break;
-                }
-            }
-            else if (operator === '/') {
-                // target = a / b => a = target * b
-                // b random (avoid 0)
-                b = Math.floor(Math.random() * (opMax / Math.max(1, Math.abs(targetResult)))) + 1;
-                // Avoid b=1 if possible for variety, unless opMax is small
-                if (b === 1 && opMax > 5) b = Math.floor(Math.random() * 5) + 2;
-
-                a = targetResult * b;
-                if (Math.abs(a) <= opMax) break;
-            }
-            else if (operator === '^') {
-                // target = a ^ b
-                // Supports square and cube typically
-                if (targetResult < 0) continue; // No complex numbers
-
-                // Find rough roots
-                // If target is small (0, 1), simple
-                if (targetResult <= 1) { a = targetResult; b = 2; break; }
-
-                // Check perfect squares/cubes
-                const sqrt = Math.sqrt(targetResult);
-                const cbrt = Math.cbrt(targetResult);
-
-                if (Number.isInteger(sqrt)) { a = sqrt; b = 2; break; }
-                if (Number.isInteger(cbrt)) { a = cbrt; b = 3; break; }
-
-                // If forced, maybe random small base?
-                // Hard to force arbitrary result into power.
-                // Fallback to + or - if loop fails.
-            }
-            else if (operator === 'sqrt') {
-                // target = sqrt(a) => a = target^2
-                if (targetResult < 0) continue;
-                a = targetResult * targetResult;
-                b = 2; // dummy for display "sqrt(a)"
-                if (a <= opMax * 10) break; // Allow larger operand for sqrt content?
-            }
-            else if (operator === '%') {
-                // target = a % b
-                // Many solutions. Pick b > target.
-                // a = k*b + target
-                if (targetResult < 0) continue;
-                const minB = targetResult + 1;
-                if (minB > opMax) continue;
-                b = minB + Math.floor(Math.random() * (opMax - minB + 1));
-                const k = Math.floor(Math.random() * 3) + 1; // 1, 2, 3 multiplier
-                a = (k * b) + targetResult;
-                if (a <= opMax * 2) break; // Allow slightly larger A for modulo
-            }
-        }
-
-        // Fallback seguro si constraints fallaron (simpre sumar)
-        if (a === undefined) {
-            operator = '+';
-            if (targetResult < 0) targetResult = Math.abs(targetResult);
-            a = Math.floor(Math.random() * targetResult);
-            b = targetResult - a;
-        }
-
-        return {
-            operand1: a,
-            operand2: b,
-            operator: operator,
-            result: targetResult
-        };
-    }
+    // _constructEquation removed - delegated to EquationGenerator
 
     /**
      * Regenera TODAS las ecuaciones
@@ -426,6 +320,9 @@ class MathComponent extends Component {
     /**
      * Update para timer de combo
      */
+    /**
+     * Update para timer de combo y ecuaciones urgentes
+     */
     update(dt) {
         if (this.combo > 0) {
             this.comboTimer -= dt;
@@ -435,6 +332,23 @@ class MathComponent extends Component {
                 // Opcional: Emitir evento de combo perdido si fuera necesario
             }
         }
+
+        // Update Urgent Equations
+        this.equations.forEach((eq, index) => {
+            if (eq.type === 'URGENT') {
+                if (!eq.timer) eq.timer = 10.0; // Default 10s for urgent
+                eq.timer -= dt;
+                if (eq.timer <= 0) {
+                    // Punishment!
+                    this.combo = 0; // Reset combo
+                    this.score = Math.max(0, this.score - 500); // Score penalty
+                    // Regenerate this slot safely? 
+                    // We need to keep the slot usable.
+                    // Just regenerate it as a punishment
+                    this.regenerateEquation(index);
+                }
+            }
+        });
     }
 
     /**

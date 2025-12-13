@@ -14,6 +14,7 @@ import MathGameLogic from './MathGameLogic.js';
 import DifficultyManager from './DifficultyManager.js';
 import { MAP_TYPES } from './MapTypeConfig.js';
 import TeleportSystem from '../animation/TeleportSystem.js';
+import BlockSelectSystem from '../systems/BlockSelectSystem.js';
 import HUDManager from '../ui/HUDManager.js';
 import RadialDialController from '../ui/RadialDialController.js';
 import VisualEffects from '../ui/VisualEffects.js';
@@ -55,6 +56,7 @@ export default class GameController {
         this.teleportSystem = new TeleportSystem(this.entityManager);
         this.difficultyManager = new DifficultyManager();
         this.missionManager = new MissionManager(this.entityManager);
+        this.blockSelectSystem = new BlockSelectSystem(this.entityManager, this.canvas.canvas, this.isoRenderSystem);
 
         // UI
         this.dialController = new RadialDialController(this.mathGameLogic);
@@ -106,6 +108,7 @@ export default class GameController {
 
         const startPos = this.dungeonManager.getDungeonData().playerStart;
         const playerId = this.playerManager.createPlayer(startPos);
+        this.blockSelectSystem.setPlayer(playerId, this.mathGameLogic.mathEntityId);
 
         this.isoRenderSystem.setFollowTarget(playerId);
 
@@ -184,6 +187,28 @@ export default class GameController {
                 math.generateNew();
             }
         });
+
+        // Selection Events
+        EventBus.on('selection:started', ({ candidates, initialSelection }) => {
+            this.dungeonRenderer.setSelectionCandidates(candidates);
+            if (initialSelection) {
+                this.dungeonRenderer.setActiveCandidate(initialSelection);
+            }
+            this.dialController.closeDial();
+            // GUI removed in favor of gestures
+            // this.toggleConfirmButton(true);
+            // this.toggleNavButtons(true);
+        });
+
+        EventBus.on('selection:changed', ({ entityId }) => {
+            this.dungeonRenderer.setActiveCandidate(entityId);
+        });
+
+        EventBus.on('selection:ended', () => {
+            this.dungeonRenderer.clearSelectionCandidates();
+            // this.toggleConfirmButton(false);
+            // this.toggleNavButtons(false);
+        });
     }
 
     // Bridge Logic (Input -> Game Action)
@@ -228,39 +253,56 @@ export default class GameController {
 
         // Find Target and Distance
         const playerPos = this.playerManager.getPosition();
-        const targetPos = this.dungeonManager.findClosestBlockWithNumber(
-            number,
-            playerPos,
-            this.playerManager.getRange()
-        );
+        const range = this.playerManager.getRange();
 
-        if (targetPos) {
-            // Calculate Distance
-            const dx = targetPos.gridX - playerPos.gridX;
-            const dy = targetPos.gridY - playerPos.gridY;
-            const dist = Math.sqrt(dx * dx + dy * dy);
+        // New logic: Find ALL valid candidates
+        const candidates = this.dungeonManager.findAllBlocksWithNumber(number, playerPos, range);
 
-            console.log(`🚶 Move Dist: ${dist.toFixed(2)}`);
+        if (candidates.length === 0) {
+            // Should not happen if generation is correct, but safe fallback
+            console.warn("No valid targets found for answer", number);
+        } else if (candidates.length === 1) {
+            // Single target - Auto Teleport
+            this._performMovement(candidates[0].blockPos, candidates[0].dist);
+        } else {
+            // Multiple targets - CHOICE MODE
+            VisualEffects.showToast("CHOOSE DESTINATION!", "warning");
 
-            // HYBRID MOVEMENT LOGIC
-            // 1. ADJACENT (Dist < 2.5): Walk/Hop - Free
-            if (dist < 2.5) {
-                // TODO: Use a walk animation if available, or fast teleport
-                this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
-            }
-            // 2. NEAR (Dist 2.5 - 5.5): Teleport - Standard
-            else if (dist <= 5.5) {
-                this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
-            }
-            // 3. FAR (Dist > 5.5): Long Teleport - Cost
-            else {
-                this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
-                // Penalty cost logic
-                const math = this.mathGameLogic.getMathComponent();
-                if (math) {
-                    math.combo = Math.max(0, math.combo - 2); // Cost 2 combo
-                    EventBus.emit('fx:cost', { amount: 2, label: '-2 COMBO' });
-                }
+
+
+            // Enable selection
+            this.blockSelectSystem.enableSelectionMode(candidates, (selectedBlock) => {
+                this.dungeonRenderer.clearSelectionCandidates();
+
+                // Determine distance for selected block
+                const cand = candidates.find(c => c.entityId === selectedBlock.entityId);
+                const dist = cand ? cand.dist : 0;
+                this._performMovement(selectedBlock.blockPos, dist);
+            });
+        }
+    }
+
+    _performMovement(targetPos, dist) {
+        console.log(`🚶 Move Dist: ${dist.toFixed(2)}`);
+
+        // HYBRID MOVEMENT LOGIC
+        // 1. ADJACENT (Dist < 2.5): Walk/Hop - Free
+        if (dist < 2.5) {
+            // TODO: Use a walk animation if available, or fast teleport
+            this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+        }
+        // 2. NEAR (Dist 2.5 - 5.5): Teleport - Standard
+        else if (dist <= 5.5) {
+            this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+        }
+        // 3. FAR (Dist > 5.5): Long Teleport - Cost
+        else {
+            this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+            // Penalty cost logic
+            const math = this.mathGameLogic.getMathComponent();
+            if (math) {
+                math.combo = Math.max(0, math.combo - 2); // Cost 2 combo
+                EventBus.emit('fx:cost', { amount: 2, label: '-2 COMBO' });
             }
         }
 
