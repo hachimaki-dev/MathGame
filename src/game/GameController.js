@@ -17,6 +17,7 @@ import TeleportSystem from '../animation/TeleportSystem.js';
 import HUDManager from '../ui/HUDManager.js';
 import RadialDialController from '../ui/RadialDialController.js';
 import VisualEffects from '../ui/VisualEffects.js';
+import MissionManager from './MissionManager.js';
 
 // Rendering
 import DungeonRenderer from '../rendering/DungeonRenderer.js';
@@ -53,6 +54,7 @@ export default class GameController {
         this.mathGameLogic = new MathGameLogic(this.entityManager);
         this.teleportSystem = new TeleportSystem(this.entityManager);
         this.difficultyManager = new DifficultyManager();
+        this.missionManager = new MissionManager(this.entityManager);
 
         // UI
         this.dialController = new RadialDialController(this.mathGameLogic);
@@ -108,11 +110,8 @@ export default class GameController {
         this.isoRenderSystem.setFollowTarget(playerId);
 
         // Init Math
-        this.mathGameLogic.initialize((playerIdArg) => {
-            // Wrapper to provide correct args to static helper if needed
-            // Actually, the main.js passed `getAvailableNumbersInRange`.
-            // We can use the static method from MathGameLogic
-            return MathGameLogic.getAvailableNumbersInRange(this.entityManager, this.playerManager.getPlayerId());
+        this.mathGameLogic.initialize((strategy) => {
+            return MathGameLogic.getAvailableNumbersByStrategy(this.entityManager, this.playerManager.getPlayerId(), strategy);
         });
 
         // Push initial difficulty to MathComponent (MUST be after initialize)
@@ -125,6 +124,7 @@ export default class GameController {
         }
 
         this.hudManager.create();
+        this.missionManager.generateMissions(3);
 
         this.game.start();
 
@@ -222,21 +222,46 @@ export default class GameController {
             if (flash) {
                 flash.classList.remove('flask');
                 void flash.offsetWidth;
-                flash.classList.add('flash'); // Typo fix: was 'flask' in main.js check? No, classList.add('flask') - wait main.js said remove 'flask' add 'flask'?
-                // main.js line 957: flash.classList.remove('flask'); ... add('flask');  <- Typo in original code likely intended 'flash'.
-                // I will use 'flash'.
+                flash.classList.add('flash');
             }
         }
 
-        // Teleport
+        // Find Target and Distance
+        const playerPos = this.playerManager.getPosition();
         const targetPos = this.dungeonManager.findClosestBlockWithNumber(
             number,
-            this.playerManager.getPosition(),
+            playerPos,
             this.playerManager.getRange()
         );
 
         if (targetPos) {
-            this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+            // Calculate Distance
+            const dx = targetPos.gridX - playerPos.gridX;
+            const dy = targetPos.gridY - playerPos.gridY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            console.log(`🚶 Move Dist: ${dist.toFixed(2)}`);
+
+            // HYBRID MOVEMENT LOGIC
+            // 1. ADJACENT (Dist < 2.5): Walk/Hop - Free
+            if (dist < 2.5) {
+                // TODO: Use a walk animation if available, or fast teleport
+                this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+            }
+            // 2. NEAR (Dist 2.5 - 5.5): Teleport - Standard
+            else if (dist <= 5.5) {
+                this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+            }
+            // 3. FAR (Dist > 5.5): Long Teleport - Cost
+            else {
+                this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+                // Penalty cost logic
+                const math = this.mathGameLogic.getMathComponent();
+                if (math) {
+                    math.combo = Math.max(0, math.combo - 2); // Cost 2 combo
+                    EventBus.emit('fx:cost', { amount: 2, label: '-2 COMBO' });
+                }
+            }
         }
 
         // Sound Events

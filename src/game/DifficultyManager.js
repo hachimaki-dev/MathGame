@@ -58,13 +58,63 @@ const DIFFICULTY_TIERS = {
         resultMax: 9,
         operators: ['+', '-', '×'],
         allowNegativeResults: true
+    },
+    6: {
+        name: 'División',
+        description: 'Divisiones exactas',
+        operandMin: 1,
+        operandMax: 20,
+        resultMin: 0,
+        resultMax: 9,
+        operators: ['+', '-', '×', '/'],
+        allowNegativeResults: true
+    },
+    7: {
+        name: 'Potencias',
+        description: 'Cuadrados y Cubos',
+        operandMin: 1,
+        operandMax: 10,
+        resultMin: 0,
+        resultMax: 9,
+        operators: ['+', '-', '×', '^'],
+        allowNegativeResults: true
+    },
+    8: {
+        name: 'Raíces',
+        description: 'Raíces Cuadradas',
+        operandMin: 1,
+        operandMax: 81,
+        resultMin: 0,
+        resultMax: 9,
+        operators: ['+', '-', 'sqrt'],
+        allowNegativeResults: true
+    },
+    9: {
+        name: 'Módulo',
+        description: 'Operación Residuo (%)',
+        operandMin: 1,
+        operandMax: 20,
+        resultMin: 0,
+        resultMax: 9,
+        operators: ['+', '-', '%'],
+        allowNegativeResults: true
+    },
+    10: {
+        name: 'Caos',
+        description: 'Todo permitido',
+        operandMin: 1,
+        operandMax: 50,
+        resultMin: -9,
+        resultMax: 9,
+        operators: ['+', '-', '×', '/', '^', 'sqrt', '%'],
+        allowNegativeResults: true
     }
 };
 
 class DifficultyManager {
     constructor() {
         this.currentLevel = 1;
-        this.maxLevel = 5;
+        this.maxLevel = 10;
         this.comboThreshold = 5; // Combos needed to level up
         this.lastProcessedCombo = 0;
         this.customOperators = null; // Override for operators

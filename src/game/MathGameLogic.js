@@ -8,14 +8,14 @@ export default class MathGameLogic {
     }
 
     /**
-     * @param {Function} availableNumbersProvider - Function that returns array of available numbers
+     * @param {Function} numbersProvider - Function that returns array of available numbers
      */
-    initialize(availableNumbersProvider) {
-        this.availableNumbersProvider = availableNumbersProvider;
+    initialize(numbersProvider) {
+        this.numbersProvider = numbersProvider;
         this.mathEntityId = this.entityManager.createEntity();
 
         const mathComp = new MathComponent();
-        mathComp.setAvailableNumbersProvider(this.availableNumbersProvider);
+        mathComp.setNumbersProvider(this.numbersProvider);
 
         this.entityManager.addComponent(this.mathEntityId, mathComp);
         mathComp.initialize();
@@ -31,35 +31,25 @@ export default class MathGameLogic {
     }
 
     /**
-     * Logic to find available numbers (moved from main.js)
+     * Logic to find available numbers by strategy
      */
-    static getAvailableNumbersInRange(entityManager, playerId) {
+    static getAvailableNumbersByStrategy(entityManager, playerId, strategy) {
         const playerPos = entityManager.getComponent(playerId, 'IsoPosition');
-        const playerRange = entityManager.getComponent(playerId, 'Range');
-        if (!playerPos || !playerRange) return [];
+        const dungeonManager = window.gameController?.dungeonManager;
 
-        const blocks = entityManager.query('NumberBlock', 'IsoPosition');
-        const available = new Set();
+        if (!playerPos || !dungeonManager) return [];
 
-        for (const blockId of blocks) {
-            const blockPos = entityManager.getComponent(blockId, 'IsoPosition');
-            const numberBlock = entityManager.getComponent(blockId, 'NumberBlock');
-
-            if (!blockPos || !numberBlock) continue;
-
-            // If in range
-            if (playerRange.isInRange(
-                playerPos.gridX, playerPos.gridY, playerPos.gridZ,
-                blockPos.gridX, blockPos.gridY, blockPos.gridZ
-            )) {
-                // And not the block I'm standing on
-                const dx = blockPos.gridX - playerPos.gridX;
-                const dy = blockPos.gridY - playerPos.gridY;
-                if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
-                    available.add(numberBlock.number);
-                }
-            }
+        switch (strategy) {
+            case 'ADJACENT':
+                // 1-2 tiles (Walking/Close)
+                return dungeonManager.getNumbersByDistance(playerPos, 1, 2.5);
+            case 'NEAR':
+                // 3-5 tiles (Teleport)
+                return dungeonManager.getNumbersByDistance(playerPos, 2.6, 5.5);
+            case 'FLEXIBLE':
+            default:
+                // Any visible
+                return dungeonManager.getNumbersByDistance(playerPos, 1, 20);
         }
-        return Array.from(available);
     }
 }

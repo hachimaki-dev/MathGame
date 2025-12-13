@@ -115,4 +115,33 @@ export default class DungeonManager {
 
         return closest;
     }
+    /**
+     * Get unique numbers from blocks within a specific distance range
+     * @param {Object} playerPos - IsoPosition component of player
+     * @param {number} minDist - Minimum distance (inclusive)
+     * @param {number} maxDist - Maximum distance (inclusive)
+     * @returns {number[]} Array of unique numbers found
+     */
+    getNumbersByDistance(playerPos, minDist, maxDist) {
+        if (!playerPos) return [];
+
+        const blocks = this.entityManager.query('NumberBlock', 'IsoPosition');
+        const numbers = new Set();
+
+        for (const blockId of blocks) {
+            const blockPos = this.entityManager.getComponent(blockId, 'IsoPosition');
+            const numberBlock = this.entityManager.getComponent(blockId, 'NumberBlock');
+
+            if (!blockPos || !numberBlock) continue;
+
+            const dx = blockPos.gridX - playerPos.gridX;
+            const dy = blockPos.gridY - playerPos.gridY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist >= minDist && dist <= maxDist) {
+                numbers.add(numberBlock.number);
+            }
+        }
+        return Array.from(numbers);
+    }
 }
