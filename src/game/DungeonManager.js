@@ -1,23 +1,33 @@
 import IsoPositionComponent from '../components/IsoPositionComponent.js';
 import NumberBlockComponent from '../components/NumberBlockComponent.js';
 import DungeonGenerator from '../systems/DungeonGenerator.js';
+import { MAP_TYPES } from './MapTypeConfig.js';
 
 export default class DungeonManager {
     constructor(entityManager) {
         this.entityManager = entityManager;
         this.dungeonGenerator = new DungeonGenerator(25, 25);
         this.dungeonData = null;
+        this.currentMapType = MAP_TYPES.BASIC_CAVE;
     }
 
-    generate() {
-        this.dungeonData = this.dungeonGenerator.generate();
+    generate(mapType = null, size = null) {
+        if (mapType) this.currentMapType = mapType;
+
+        // Resize generator if needed
+        if (size) {
+            this.dungeonGenerator.width = size.width;
+            this.dungeonGenerator.height = size.height;
+        }
+
+        this.dungeonData = this.dungeonGenerator.generate(this.currentMapType);
 
         // Create entities for each floor tile
         for (let y = 0; y < this.dungeonData.height; y++) {
             for (let x = 0; x < this.dungeonData.width; x++) {
                 if (this.dungeonData.map[y][x] === 1) { // Floor
                     // Assign random number
-                    const number = Math.floor(Math.random() * 10);
+                    const number = this._getRandomNumber();
                     const blockId = this.entityManager.createEntity();
                     this.entityManager.addComponent(blockId, new IsoPositionComponent(x, y, 0));
                     this.entityManager.addComponent(blockId, new NumberBlockComponent(number));
@@ -26,11 +36,49 @@ export default class DungeonManager {
         }
 
         console.log('🏰 Dungeon generated:', this.dungeonData.rooms.length, 'rooms');
+        console.log('🏰 Dungeon generated:', this.dungeonData.rooms.length, 'rooms');
         return this.dungeonData;
+    }
+
+    /**
+     * Helper to get random number based on current configuration
+     */
+    _getRandomNumber() {
+        // Defaults to 0-9 if no config set
+        const min = this.minNumber ?? 0;
+        const max = this.maxNumber ?? 9;
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    /**
+     * Regenerates numbers on all existing floor tiles
+     * @param {number} min - Minimum number (inclusive)
+     * @param {number} max - Maximum number (inclusive)
+     */
+    regenerateTileNumbers(min, max) {
+        this.minNumber = min;
+        this.maxNumber = max;
+
+        const blocks = this.entityManager.query('NumberBlock');
+        for (const blockId of blocks) {
+            const numberBlock = this.entityManager.getComponent(blockId, 'NumberBlock');
+            if (numberBlock) {
+                numberBlock.number = this._getRandomNumber();
+            }
+        }
+        console.log(`🎲 Regenerated tiles with range [${min}, ${max}]`);
     }
 
     getDungeonData() {
         return this.dungeonData;
+    }
+
+    /**
+     * Updates the map type configuration
+     * @param {Object} mapTypeConfig 
+     */
+    setMapType(mapTypeConfig) {
+        this.currentMapType = mapTypeConfig;
     }
 
     /**

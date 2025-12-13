@@ -361,6 +361,59 @@
     border-radius: 50%;
     box-shadow: 0 0 10px var(--neon-lime);
     z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.dial-center.interactive {
+    width: 40px;
+    height: 40px;
+    cursor: pointer;
+    background: var(--neon-bg);
+    border: 2px solid var(--neon-lime);
+    box-shadow: 0 0 15px var(--neon-lime);
+}
+
+.sign-indicator {
+    font-size: 24px;
+    font-weight: bold;
+    color: var(--neon-lime);
+    opacity: 0;
+    transform: scale(0);
+    transition: all 0.2s;
+    user-select: none;
+}
+
+.dial-center.interactive .sign-indicator {
+    opacity: 1;
+    transform: scale(1);
+}
+
+/* NEGATIVE MODE */
+#radial-dial.negative-mode .dial-center.interactive {
+    border-color: var(--neon-pink);
+    box-shadow: 0 0 15px var(--neon-pink);
+}
+
+#radial-dial.negative-mode .sign-indicator {
+    color: var(--neon-pink);
+}
+
+#radial-dial.negative-mode .dial-number {
+    color: #ffcccc;
+    /* Light red tint */
+}
+
+#radial-dial.negative-mode .dial-number.active {
+    color: var(--neon-pink);
+    text-shadow:
+        0 0 20px var(--neon-pink),
+        0 0 40px var(--neon-pink),
+        0 0 60px var(--neon-pink),
+        4px 4px 0 #000,
+        -2px -2px 0 #000;
 }
 
 .dial-numbers {

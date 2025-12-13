@@ -10,7 +10,7 @@ class NumberBlockComponent extends Component {
     constructor(number = 0) {
         super();
 
-        // Número del bloque (0-9)
+        // Número del bloque (-9 a 9)
         this.number = number;
 
         // Estado visual

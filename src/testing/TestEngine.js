@@ -6,6 +6,8 @@
 
 import EventBus from '../core/EventBus.js';
 import { RANGE_PATTERNS } from '../components/RangeComponent.js';
+import { MAP_TYPES } from '../game/MapTypeConfig.js';
+import { DIFFICULTY_TIERS } from '../game/DifficultyManager.js';
 
 class TestEngine {
     constructor() {
@@ -15,12 +17,23 @@ class TestEngine {
         this.isPaused = false;
 
         // Configuración del juego
+        // Configuración del juego (Load from storage or default)
+        const savedConfig = JSON.parse(localStorage.getItem('math_game_config') || '{}');
+
         this.config = {
             rangeRadius: 1,
             rangePattern: RANGE_PATTERNS.DIAMOND,
             timeLimit: 30,
             tileGap: 3,
-            handedness: 'left' // 'right' | 'left'
+            handedness: 'right',
+
+            // Custom Level Settings
+            mapType: 'basic_cave',
+            mapSize: 25,
+            difficulty: 1,
+            operators: ['+', '-'],
+
+            ...savedConfig
         };
 
         // UI Elements
@@ -38,6 +51,7 @@ class TestEngine {
 
     setConfig(key, value) {
         this.config[key] = value;
+        localStorage.setItem('math_game_config', JSON.stringify(this.config));
         EventBus.emit('config:changed', { key, value });
     }
 
@@ -163,7 +177,51 @@ class TestEngine {
                 </div>
             </div>
 
-            <div class="test-menu-list"></div>
+            <div class="config-section">
+                <label>🗺️ Tipo de Mapa</label>
+                <select id="map-type-select">
+                    ${Object.values(MAP_TYPES).map(t => `<option value="${t.id}">${t.name}</option>`).join('')}
+                </select>
+            </div>
+
+            <div class="config-section">
+                <label>📐 Tamaño Mapa</label>
+                <div class="config-row">
+                    <button class="config-btn" data-action="size-down">−</button>
+                    <span id="size-value">25</span>
+                    <button class="config-btn" data-action="size-up">+</button>
+                </div>
+            </div>
+
+            <div class="config-section">
+                <label>🔥 Dificultad Inicial</label>
+                <div class="config-row">
+                    <button class="config-btn" data-action="diff-down">−</button>
+                    <span id="diff-value">1</span>
+                    <button class="config-btn" data-action="diff-up">+</button>
+                </div>
+            </div>
+
+            <div class="config-section">
+                <label>➗ Operadores</label>
+                <div class="config-checkboxes" style="display: flex; gap: 10px; justify-content: center;">
+                    <label style="color:white; display:flex; align-items:center; gap:4px; font-size:12px;">
+                        <input type="checkbox" id="op-add" checked> Suma
+                    </label>
+                    <label style="color:white; display:flex; align-items:center; gap:4px; font-size:12px;">
+                        <input type="checkbox" id="op-sub" checked> Resta
+                    </label>
+                    <label style="color:white; display:flex; align-items:center; gap:4px; font-size:12px;">
+                        <input type="checkbox" id="op-mul"> Multi
+                    </label>
+                </div>
+            </div>
+            
+            <button id="restart-btn" style="width: 100%; padding: 12px; margin-top: 20px; background: var(--neon-lime); color: black; font-weight: bold; border: none; border-radius: 8px; cursor: pointer;">
+                🚀 REINICIAR NIVEL
+            </button>
+
+            <!-- <div class="test-menu-list"></div> -->
         `;
         container.appendChild(this.menuPanel);
 
@@ -206,6 +264,36 @@ class TestEngine {
             this.setConfig('rangePattern', e.target.value);
             this.updateConfigUI();
         });
+
+        // Map Type
+        const mapSelect = this.menuPanel.querySelector('#map-type-select');
+        if (mapSelect) {
+            mapSelect.addEventListener('change', (e) => {
+                this.setConfig('mapType', e.target.value);
+            });
+        }
+
+        // Restart Btn
+        const restartBtn = this.menuPanel.querySelector('#restart-btn');
+        if (restartBtn) {
+            restartBtn.addEventListener('click', () => {
+                window.location.reload();
+            });
+        }
+
+        // Operators
+        ['add', 'sub', 'mul'].forEach(op => {
+            const cb = this.menuPanel.querySelector(`#op-${op}`);
+            if (cb) {
+                cb.addEventListener('change', () => {
+                    const ops = [];
+                    if (this.menuPanel.querySelector('#op-add').checked) ops.push('+');
+                    if (this.menuPanel.querySelector('#op-sub').checked) ops.push('-');
+                    if (this.menuPanel.querySelector('#op-mul').checked) ops.push('×');
+                    this.setConfig('operators', ops);
+                });
+            }
+        });
     }
 
     handleConfigAction(action) {
@@ -228,6 +316,18 @@ class TestEngine {
             case 'gap-down':
                 this.setConfig('tileGap', Math.max(0, this.config.tileGap - 1));
                 break;
+            case 'size-up':
+                this.setConfig('mapSize', Math.min(50, this.config.mapSize + 5));
+                break;
+            case 'size-down':
+                this.setConfig('mapSize', Math.max(15, this.config.mapSize - 5));
+                break;
+            case 'diff-up':
+                this.setConfig('difficulty', Math.min(5, this.config.difficulty + 1));
+                break;
+            case 'diff-down':
+                this.setConfig('difficulty', Math.max(1, this.config.difficulty - 1));
+                break;
         }
         this.updateConfigUI();
     }
@@ -237,7 +337,28 @@ class TestEngine {
         document.getElementById('time-value').textContent = this.config.timeLimit + 's';
         document.getElementById('gap-value').textContent = this.config.tileGap;
         document.getElementById('gap-value').textContent = this.config.tileGap;
+        document.getElementById('gap-value').textContent = this.config.tileGap;
         document.getElementById('pattern-select').value = this.config.rangePattern;
+
+        // New UI updates
+        const mapSelect = document.getElementById('map-type-select');
+        if (mapSelect) mapSelect.value = this.config.mapType;
+
+        const sizeVal = document.getElementById('size-value');
+        if (sizeVal) sizeVal.textContent = this.config.mapSize;
+
+        const diffVal = document.getElementById('diff-value');
+        if (diffVal) diffVal.textContent = this.config.difficulty;
+
+        // Checkboxes
+        if (this.config.operators) {
+            const opAdd = document.getElementById('op-add');
+            const opSub = document.getElementById('op-sub');
+            const opMul = document.getElementById('op-mul');
+            if (opAdd) opAdd.checked = this.config.operators.includes('+');
+            if (opSub) opSub.checked = this.config.operators.includes('-');
+            if (opMul) opMul.checked = this.config.operators.includes('×');
+        }
 
         // Update hand buttons state
         this.menuPanel.querySelectorAll('.hand-btn').forEach(btn => {

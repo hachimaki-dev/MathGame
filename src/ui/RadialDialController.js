@@ -14,8 +14,11 @@ export default class RadialDialController {
             selectedNumber: -1,
             selectedRing: null,
             lastSelectedRing: null,
+            lastSelectedRing: null,
             closeTimeout: null,
-            hideTimeout: null
+            hideTimeout: null,
+            isNegative: false,
+            canToggleSign: false
         };
 
         this.handleMove = this.handleMove.bind(this);
@@ -72,6 +75,12 @@ export default class RadialDialController {
             this.state.originX = window.innerWidth / 2;
             this.state.originY = window.innerHeight - 220;
 
+            // Check difficulty for negative support
+            const diffManager = window.gameController?.difficultyManager;
+            this.state.canToggleSign = diffManager ? diffManager.allowsNegativeResults() : false;
+            this.state.isNegative = false;
+            this._updateSignVisuals();
+
             const layout = this._getDialLayout();
             this.state.currentInnerMap = layout.innerMap;
             this.state.currentOuterMap = layout.outerMap;
@@ -117,6 +126,15 @@ export default class RadialDialController {
             window.addEventListener('pointermove', this.handleMove);
             window.addEventListener('pointerup', this.handleEnd);
             window.addEventListener('pointercancel', this.handleEnd);
+
+            // Add click listener for toggle
+            const toggleBtn = document.getElementById('dial-toggle-btn');
+            if (toggleBtn) {
+                toggleBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    this._toggleSign();
+                };
+            }
 
             document.dispatchEvent(new CustomEvent('hud:refresh'));
 
@@ -170,6 +188,7 @@ export default class RadialDialController {
                 SoundManager.playWithPitch('ui_dial_hover', selectedValue);
             }
 
+            // Apply sign to value for logic, but highlight logic expects positive 0-9 index
             this._updateHighlight(selectedValue, selectedRing);
         }
     }
@@ -231,10 +250,17 @@ export default class RadialDialController {
                 }
 
                 const math = this.mathGameLogic.getMathComponent();
-                const isCorrect = math && math.checkAnswer(this.state.selectedNumber);
+
+                // FINAL VALUE CALCULATION
+                let finalValue = this.state.selectedNumber;
+                if (this.state.isNegative && finalValue !== 0) {
+                    finalValue = -finalValue;
+                }
+
+                const isCorrect = math && math.checkAnswer(finalValue);
 
                 if (window.gameController) {
-                    window.gameController.handleInput(this.state.selectedNumber, selectedEl || document.body, { fromDial: true });
+                    window.gameController.handleInput(finalValue, selectedEl || document.body, { fromDial: true });
                 }
 
                 if (!isCorrect) {
@@ -348,5 +374,39 @@ export default class RadialDialController {
         ];
 
         return { innerMap: baseInner, outerMap: baseOuter };
+    }
+
+    _toggleSign() {
+        if (!this.state.canToggleSign) return;
+
+        this.state.isNegative = !this.state.isNegative;
+        SoundManager.play('ui_dial_confirm'); // Click sound
+        this._updateSignVisuals();
+    }
+
+    _updateSignVisuals() {
+        const dial = document.getElementById('radial-dial');
+        const signEl = document.querySelector('.sign-indicator');
+        const centerBtn = document.getElementById('dial-toggle-btn');
+
+        if (dial) {
+            if (this.state.isNegative) {
+                dial.classList.add('negative-mode');
+            } else {
+                dial.classList.remove('negative-mode');
+            }
+        }
+
+        if (signEl) {
+            signEl.textContent = this.state.isNegative ? '-' : '+';
+        }
+
+        if (centerBtn) {
+            if (this.state.canToggleSign) {
+                centerBtn.classList.add('interactive');
+            } else {
+                centerBtn.classList.remove('interactive');
+            }
+        }
     }
 }

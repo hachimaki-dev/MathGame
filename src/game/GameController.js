@@ -11,6 +11,8 @@ import MathSystem from '../systems/MathSystem.js';
 import DungeonManager from './DungeonManager.js';
 import PlayerManager from './PlayerManager.js';
 import MathGameLogic from './MathGameLogic.js';
+import DifficultyManager from './DifficultyManager.js';
+import { MAP_TYPES } from './MapTypeConfig.js';
 import TeleportSystem from '../animation/TeleportSystem.js';
 import HUDManager from '../ui/HUDManager.js';
 import RadialDialController from '../ui/RadialDialController.js';
@@ -50,6 +52,7 @@ export default class GameController {
         this.playerManager = new PlayerManager(this.entityManager, this.testEngine);
         this.mathGameLogic = new MathGameLogic(this.entityManager);
         this.teleportSystem = new TeleportSystem(this.entityManager);
+        this.difficultyManager = new DifficultyManager();
 
         // UI
         this.dialController = new RadialDialController(this.mathGameLogic);
@@ -72,8 +75,32 @@ export default class GameController {
     start() {
         console.log('🏰 MATH DUNGEON STARTED');
 
+        // Apply Custom Settings from TestEngine
+        const config = this.testEngine.config;
+
+        // Difficulty & Operators
+        if (config.difficulty) {
+            this.difficultyManager.setLevel(config.difficulty);
+        }
+        if (config.operators) {
+            this.difficultyManager.setCustomOperators(config.operators);
+            // Also enable negative results if operators implies complexity? 
+            // Actually DifficultyManager.getCurrentConfig() merges operators into the tier config.
+            // But 'allowNegativeResults' is tier based. 
+            // If user selects 'sub' at level 1, they might want negatives?
+            // For now, respect tier's allowNegativeResults, but use custom operators.
+        }
+
+
+
+        // Map Generation
+        const mapType = Object.values(MAP_TYPES).find(t => t.id === config.mapType) || MAP_TYPES.BASIC_CAVE;
+
         // Init Game World
-        this.dungeonManager.generate();
+        this.dungeonManager.generate(
+            mapType,
+            config.mapSize ? { width: config.mapSize, height: config.mapSize } : null
+        );
 
         const startPos = this.dungeonManager.getDungeonData().playerStart;
         const playerId = this.playerManager.createPlayer(startPos);
@@ -87,6 +114,15 @@ export default class GameController {
             // We can use the static method from MathGameLogic
             return MathGameLogic.getAvailableNumbersInRange(this.entityManager, this.playerManager.getPlayerId());
         });
+
+        // Push initial difficulty to MathComponent (MUST be after initialize)
+        const diffConfig = this.difficultyManager.getCurrentConfig();
+        const mathComp = this.mathGameLogic.getMathComponent();
+        if (mathComp) {
+            mathComp.setDifficultyConfig(diffConfig);
+        } else {
+            console.error("FATAL: MathComponent not found after initialization");
+        }
 
         this.hudManager.create();
 
@@ -206,6 +242,22 @@ export default class GameController {
         // Sound Events
         if (result.combo > 1) EventBus.emit('combo:up');
         if (result.multiplier > 1 && (result.combo === 5 || result.combo === 10)) EventBus.emit('combo:multiplier');
+
+        // Check for difficulty increase every 5 combos
+        if (this.difficultyManager.checkAndUpdateDifficulty(result.combo)) {
+            const newConfig = this.difficultyManager.getCurrentConfig();
+            const math = this.mathGameLogic.getMathComponent();
+            if (math) {
+                math.setDifficultyConfig(newConfig);
+            }
+            // Regenerate tile numbers if negative results now allowed
+            if (newConfig.allowNegativeResults) {
+                this.dungeonManager.regenerateTileNumbers(
+                    newConfig.resultMin,
+                    newConfig.resultMax
+                );
+            }
+        }
 
         this.hudManager.refresh();
         EventBus.emit('math:correct');

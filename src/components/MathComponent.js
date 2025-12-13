@@ -41,6 +41,16 @@ class MathComponent extends Component {
         this.multiplier = 1;
         this.comboTimer = 0;
         this.comboTimeLimit = 5.0; // Segundos para mantener el combo
+
+        // Difficulty configuration
+        this.difficultyConfig = {
+            operandMin: 0,
+            operandMax: 9,
+            resultMin: 0,
+            resultMax: 9,
+            operators: ['+', '-'],
+            allowNegativeResults: false
+        };
     }
 
     /**
@@ -70,10 +80,20 @@ class MathComponent extends Component {
     }
 
     /**
+     * Sets the difficulty configuration for equation generation
+     * @param {Object} config - Difficulty config from DifficultyManager
+     */
+    setDifficultyConfig(config) {
+        this.difficultyConfig = { ...this.difficultyConfig, ...config };
+        console.log('📊 MathComponent difficulty updated:', config.name || 'custom');
+    }
+
+    /**
      * Genera una ecuación
      * Intenta usar un número disponible cercano si es posible
      */
     generateEquation(forcedResult = null) {
+        const config = this.difficultyConfig;
         let resultSource = forcedResult;
 
         // Si no se fuerza resultado, intentar obtener uno de los disponibles
@@ -85,34 +105,103 @@ class MathComponent extends Component {
             }
         }
 
-        const operator = Math.random() > 0.5 ? '+' : '-';
+        // Select operator based on difficulty config
+        const operators = config.operators || ['+', '-'];
+        const operator = operators[Math.floor(Math.random() * operators.length)];
         let a, b, result;
 
-        // Si tenemos un resultado objetivo (del entorno o forzado)
-        const targetResult = resultSource !== null ? resultSource : Math.floor(Math.random() * 10);
+        // Generate target result within difficulty range
+        const minResult = config.resultMin ?? 0;
+        const maxResult = config.resultMax ?? 9;
+        let targetResult = resultSource !== null
+            ? resultSource
+            : minResult + Math.floor(Math.random() * (maxResult - minResult + 1));
 
-        if (operator === '+') {
-            // result = a + b  =>  targetResult = a + b
-            // a <= targetResult
-            if (targetResult === 0) {
-                a = 0; b = 0;
+        // Start with random operator
+        let finalOperator = operator;
+
+        // Constraint Check: 
+        // If target is negative, we MUST use subtraction (assuming positive operands)
+        if (targetResult < 0) {
+            if (operators.includes('-')) {
+                finalOperator = '-';
             } else {
-                a = Math.floor(Math.random() * (targetResult + 1));
-                b = targetResult - a;
+                // Cannot make negative result with available ops, force positive target
+                targetResult = Math.abs(targetResult);
             }
+        }
+
+        // Generate operands based on operator and difficulty
+        const opMin = config.operandMin ?? 0;
+        const opMax = config.operandMax ?? 9;
+
+        if (finalOperator === '+') {
+            // result = a + b  =>  targetResult = a + b
+            // Ensure target is reachable with positive operands
+            if (targetResult < 0) targetResult = 0; // Should be handled above but failsafe
+
+            a = Math.floor(Math.random() * Math.min(targetResult + 1, opMax + 1));
+            b = Math.floor(targetResult - a); // Ensure integer? It is.
             result = targetResult;
-        } else {
-            // result = a - b  =>  targetResult = a - b
-            // a = targetResult + b
-            b = Math.floor(Math.random() * 10); // b puede ser cualquier cosa razonable
+
+        } else if (finalOperator === '-') {
+            // result = a - b  =>  a = targetResult + b
+            // We want positive a and b.
+            // b range: opMin to opMax
+            // a range: target + b. Must be >= 0 (always true if target>=0, if target<0 then b must be >= -target)
+
+            let minB = opMin;
+            if (targetResult < 0) {
+                // For a >= 0, b >= -targetResult
+                minB = Math.max(opMin, -targetResult);
+            }
+
+            // If minB > opMax, we can't satisfy constraints within operand range.
+            // Cap target or expand B? Let's cap B to opMax, so logic works even if a bit off.
+            // Ideally we reroll. simpler: valid range for B.
+
+            if (minB > opMax) {
+                // Impossible to make this negative result with these operand limits
+                // Fallback: make result positive
+                targetResult = Math.abs(targetResult);
+                minB = opMin;
+            }
+
+            b = Math.floor(Math.random() * (opMax - minB + 1)) + minB;
             a = targetResult + b;
             result = targetResult;
+
+        } else if (finalOperator === '×') {
+            // result = a × b  =>  find factors
+            // For simplicity, pick a then calculate b
+            const absResult = Math.abs(targetResult);
+            if (absResult === 0) {
+                a = Math.floor(Math.random() * 10) + 1;
+                b = 0;
+            } else {
+                // Find divisors of absResult within range
+                const divisors = [];
+                for (let i = 1; i <= Math.min(absResult, opMax); i++) {
+                    if (absResult % i === 0 && absResult / i <= opMax) {
+                        divisors.push(i);
+                    }
+                }
+                if (divisors.length > 0) {
+                    a = divisors[Math.floor(Math.random() * divisors.length)];
+                    b = absResult / a;
+                } else {
+                    // Fallback: simple multiplication
+                    a = Math.floor(Math.random() * 5) + 1;
+                    b = Math.floor(Math.random() * 5) + 1;
+                }
+            }
+            result = a * b * (targetResult < 0 ? -1 : 1);
         }
 
         return {
             operand1: a,
             operand2: b,
-            operator: operator,
+            operator: finalOperator,
             result: result
         };
     }

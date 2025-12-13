@@ -11,17 +11,32 @@ class DungeonGenerator {
         this.map = [];
         this.rooms = [];
 
-        // Configuración
-        this.minRoomSize = 4;
-        this.maxRoomSize = 8;
-        this.maxRooms = 8;
+        // Configuración por defecto
+        this.defaultConfig = {
+            minRoomSize: 4,
+            maxRoomSize: 8,
+            maxRooms: 8,
+            corridorWidth: 1,
+            obstacles: false,
+            obstacleDensity: 0.1
+        };
+
+        this.config = { ...this.defaultConfig };
     }
 
     /**
      * Genera un nuevo dungeon
+     * @param {Object} config - Configuración de generación
      * @returns {Object} { map: 2D array, rooms: array, playerStart: {x, y} }
      */
-    generate() {
+    generate(config = {}) {
+        this.config = { ...this.defaultConfig, ...config };
+
+        // Apply config dimensions if provided, else use constructor constraints
+        // Actually dimension is usually fixed by ECS/Camera but map size can vary
+        // We wont change this.width/height dynamically here to avoid breaking renderer bounds unexpectedly,
+        // unless explicitly requested. For now, we stick to preset sizes or current size.
+
         // Inicializar con paredes
         this.map = [];
         for (let y = 0; y < this.height; y++) {
@@ -35,13 +50,18 @@ class DungeonGenerator {
         this.rooms = [];
 
         // Generar habitaciones
-        for (let i = 0; i < this.maxRooms; i++) {
+        for (let i = 0; i < this.config.maxRooms; i++) {
             this.tryCreateRoom();
         }
 
         // Conectar habitaciones con pasillos
         for (let i = 1; i < this.rooms.length; i++) {
             this.createCorridor(this.rooms[i - 1], this.rooms[i]);
+        }
+
+        // Add obstacles if enabled
+        if (this.config.obstacles) {
+            this.addObstacles(this.config.obstacleDensity);
         }
 
         // Posición inicial del jugador (centro de primera habitación)
@@ -64,8 +84,10 @@ class DungeonGenerator {
      * Intenta crear una habitación sin solaparse
      */
     tryCreateRoom() {
-        const w = this.minRoomSize + Math.floor(Math.random() * (this.maxRoomSize - this.minRoomSize));
-        const h = this.minRoomSize + Math.floor(Math.random() * (this.maxRoomSize - this.minRoomSize));
+        const min = this.config.minRoomSize;
+        const max = this.config.maxRoomSize;
+        const w = min + Math.floor(Math.random() * (max - min));
+        const h = min + Math.floor(Math.random() * (max - min));
         const x = 1 + Math.floor(Math.random() * (this.width - w - 2));
         const y = 1 + Math.floor(Math.random() * (this.height - h - 2));
 
@@ -147,6 +169,35 @@ class DungeonGenerator {
         for (let y = minY; y <= maxY; y++) {
             if (y >= 0 && y < this.height && x >= 0 && x < this.width) {
                 this.map[y][x] = 1;
+                // Widen corridor if configured
+                if (this.config.corridorWidth > 1) {
+                    if (x + 1 < this.width) this.map[y][x + 1] = 1;
+                }
+            }
+        }
+    }
+
+    /**
+     * Add random obstacles inside rooms
+     */
+    addObstacles(density) {
+        for (const room of this.rooms) {
+            // Skip start room to avoid blocking player
+            if (room === this.rooms[0]) continue;
+
+            const roomArea = room.w * room.h;
+            const obstacleCount = Math.floor(roomArea * density);
+
+            for (let i = 0; i < obstacleCount; i++) {
+                const ox = room.x + Math.floor(Math.random() * room.w);
+                const oy = room.y + Math.floor(Math.random() * room.h);
+
+                // Keep center clear-ish? 
+                // Just map[oy][ox] = 0 (wall)
+                // But we need to make sure we don't block connectivity.
+                // Simple implementation: prevent obstacles near doors?
+                // For now, random placement.
+                this.map[oy][ox] = 0;
             }
         }
     }

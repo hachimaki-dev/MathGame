@@ -82,7 +82,9 @@ export default class HUDManager {
         ).join('');
 
         dialContainer.innerHTML = `
-            <div class="dial-center"></div>
+            <div class="dial-center" id="dial-toggle-btn">
+                <span class="sign-indicator">+</span>
+            </div>
             <div class="dial-track dial-track-outer"></div>
             <div class="dial-track dial-track-inner"></div>
             <div class="dial-numbers">
