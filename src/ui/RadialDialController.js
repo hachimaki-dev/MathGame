@@ -11,14 +11,17 @@ export default class RadialDialController {
             originX: 0,
             originY: 0,
             targetIndex: -1,
-            selectedNumber: -1,
+            selectedNumber: null, // Change default to null to distinguish "0" from nothing if needed, though -1 was also fine. Keeping logic consistent, let's use -1 for "no selection" if possible, but 0 is a valid number now. Let's stick to null or specific sentinel.
+            // Actually, let's keep selectedNumber as value, but ensure 0 is handled.
+            // Old code used -1 as 'none'.
+            selectedNumber: null,
             selectedRing: null,
             lastSelectedRing: null,
             lastSelectedRing: null,
             closeTimeout: null,
             hideTimeout: null,
-            isNegative: false,
-            canToggleSign: false
+            closeTimeout: null,
+            hideTimeout: null
         };
 
         this.handleMove = this.handleMove.bind(this);
@@ -75,15 +78,10 @@ export default class RadialDialController {
             this.state.originX = window.innerWidth / 2;
             this.state.originY = window.innerHeight - 220;
 
-            // Check difficulty for negative support
-            const diffManager = window.gameController?.difficultyManager;
-            this.state.canToggleSign = diffManager ? diffManager.allowsNegativeResults() : false;
-            this.state.isNegative = false;
-            this._updateSignVisuals();
-
             const layout = this._getDialLayout();
             this.state.currentInnerMap = layout.innerMap;
             this.state.currentOuterMap = layout.outerMap;
+
 
             // DOM - NO TOCAR POSICIÓN (es fija en CSS)
             const dial = document.getElementById('radial-dial');
@@ -105,12 +103,19 @@ export default class RadialDialController {
 
                 // Mostrar solo los números del layout con EFECTOS MANGA
                 dial.querySelectorAll('.dial-number').forEach(el => {
+                    // Center check
+                    if (el.dataset.ring === 'center') {
+                        el.style.opacity = '1';
+                        el.style.display = 'flex';
+                        return;
+                    }
+
                     let mapItem = layout.outerMap.find(m => m.val == el.dataset.value) ||
                         layout.innerMap.find(m => m.val == el.dataset.value);
 
                     if (mapItem) {
                         // Asignar texto manga aleatorio pero consistente
-                        const mangaIndex = parseInt(el.dataset.value);
+                        const mangaIndex = Math.abs(parseInt(el.dataset.value));
                         el.setAttribute('data-manga-text', mangaTexts[mangaIndex % mangaTexts.length]);
 
                         el.style.setProperty('--angle', mapItem.ang + 'deg');
@@ -126,15 +131,6 @@ export default class RadialDialController {
             window.addEventListener('pointermove', this.handleMove);
             window.addEventListener('pointerup', this.handleEnd);
             window.addEventListener('pointercancel', this.handleEnd);
-
-            // Add click listener for toggle
-            const toggleBtn = document.getElementById('dial-toggle-btn');
-            if (toggleBtn) {
-                toggleBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    this._toggleSign();
-                };
-            }
 
             document.dispatchEvent(new CustomEvent('hud:refresh'));
 
@@ -165,17 +161,24 @@ export default class RadialDialController {
         let angle = Math.atan2(dy, dx) * (180 / Math.PI);
         if (angle < 0) angle += 360;
 
-        let selectedValue = -1;
+        let selectedValue = null;
         let selectedRing = null;
 
         if (dist > 25) {
+            // Outside center
             if (dist > 85) {
+                // Outer ring (Positive: 1 to 9)
                 selectedRing = 'outer';
                 this._checkRing(this.state.currentOuterMap, angle, 20, (val) => selectedValue = val);
             } else {
+                // Inner ring (Negative: -1 to -9)
                 selectedRing = 'inner';
                 this._checkRing(this.state.currentInnerMap, angle, 25, (val) => selectedValue = val);
             }
+        } else {
+            // Center (0)
+            selectedRing = 'center';
+            selectedValue = 0;
         }
 
         this.state.selectedRing = selectedRing;
@@ -184,11 +187,10 @@ export default class RadialDialController {
             this.state.selectedNumber = selectedValue;
             this.state.lastSelectedRing = selectedRing;
 
-            if (selectedValue >= 0) {
-                SoundManager.playWithPitch('ui_dial_hover', selectedValue);
+            if (selectedValue !== null) {
+                SoundManager.playWithPitch('ui_dial_hover', Math.abs(selectedValue));
             }
 
-            // Apply sign to value for logic, but highlight logic expects positive 0-9 index
             this._updateHighlight(selectedValue, selectedRing);
         }
     }
@@ -211,7 +213,8 @@ export default class RadialDialController {
             const elValue = parseInt(el.dataset.value);
             const elRing = el.dataset.ring;
 
-            if (elValue === selectedVal && elRing === selectedRing && el.style.display !== 'none') {
+            // Strict matching including ring to disambiguate if needed (though values are unique now: negative inner, positive outer, 0 center)
+            if (elValue === selectedVal && elRing === selectedRing) {
                 el.classList.add('active');
             } else {
                 el.classList.remove('active');
@@ -251,11 +254,8 @@ export default class RadialDialController {
 
                 const math = this.mathGameLogic.getMathComponent();
 
-                // FINAL VALUE CALCULATION
+                // FINAL VALUE CALCULATION (Nothing special needed, selectedNumber is already correct)
                 let finalValue = this.state.selectedNumber;
-                if (this.state.isNegative && finalValue !== 0) {
-                    finalValue = -finalValue;
-                }
 
                 const isCorrect = math && math.checkAnswer(finalValue);
 
@@ -344,7 +344,7 @@ export default class RadialDialController {
 
     resetState() {
         this.state.active = false;
-        this.state.selectedNumber = -1;
+        this.state.selectedNumber = null;
         this.state.selectedRing = null;
         this.state.lastSelectedRing = null;
         this.state.targetIndex = -1;
@@ -357,56 +357,19 @@ export default class RadialDialController {
     }
 
     _getDialLayout() {
-        const baseInner = [
-            { val: 1, ang: 225 },
-            { val: 2, ang: 270 },
-            { val: 3, ang: 315 },
-            { val: 4, ang: 180 }
-        ];
+        // Inner: -1 to -9
+        const baseInner = [];
+        for (let i = 1; i <= 9; i++) {
+            baseInner.push({ val: -i, ang: (i - 1) * 40 });
+        }
 
-        const baseOuter = [
-            { val: 5, ang: 200 },
-            { val: 6, ang: 228 },
-            { val: 7, ang: 256 },
-            { val: 8, ang: 284 },
-            { val: 9, ang: 312 },
-            { val: 0, ang: 340 }
-        ];
+        // Outer: 1 to 9
+        const baseOuter = [];
+        for (let i = 1; i <= 9; i++) {
+            baseOuter.push({ val: i, ang: (i - 1) * 40 });
+        }
+        // 0 is handled separately as center
 
         return { innerMap: baseInner, outerMap: baseOuter };
-    }
-
-    _toggleSign() {
-        if (!this.state.canToggleSign) return;
-
-        this.state.isNegative = !this.state.isNegative;
-        SoundManager.play('ui_dial_confirm'); // Click sound
-        this._updateSignVisuals();
-    }
-
-    _updateSignVisuals() {
-        const dial = document.getElementById('radial-dial');
-        const signEl = document.querySelector('.sign-indicator');
-        const centerBtn = document.getElementById('dial-toggle-btn');
-
-        if (dial) {
-            if (this.state.isNegative) {
-                dial.classList.add('negative-mode');
-            } else {
-                dial.classList.remove('negative-mode');
-            }
-        }
-
-        if (signEl) {
-            signEl.textContent = this.state.isNegative ? '-' : '+';
-        }
-
-        if (centerBtn) {
-            if (this.state.canToggleSign) {
-                centerBtn.classList.add('interactive');
-            } else {
-                centerBtn.classList.remove('interactive');
-            }
-        }
     }
 }

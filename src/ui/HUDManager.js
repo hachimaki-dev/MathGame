@@ -63,13 +63,18 @@ export default class HUDManager {
     }
 
     _injectDialHTML(dialContainer) {
-        const innerConfig = [
-            { n: 1, ang: 225 }, { n: 2, ang: 255 }, { n: 3, ang: 285 }, { n: 4, ang: 315 }
-        ];
-        const outerConfig = [
-            { n: 5, ang: 200 }, { n: 6, ang: 228 }, { n: 7, ang: 256 },
-            { n: 8, ang: 284 }, { n: 9, ang: 312 }, { n: 0, ang: 340 }
-        ];
+        // Inner Ring: -1 to -9 (9 items)
+        const innerConfig = [];
+        for (let i = 1; i <= 9; i++) {
+            innerConfig.push({ n: -i, ang: (i - 1) * 40 }); // 360 / 9 = 40 deg
+        }
+
+        // Outer Ring: 1 to 9 (9 items)
+        const outerConfig = [];
+        for (let i = 1; i <= 9; i++) {
+            outerConfig.push({ n: i, ang: (i - 1) * 40 });
+        }
+
         const outerRadius = 120;
         const innerRadius = 60;
 
@@ -81,18 +86,19 @@ export default class HUDManager {
             `<div class="dial-number dial-inner" style="--angle:${item.ang}deg; --radius:${innerRadius}px" data-value="${item.n}" data-ring="inner">${item.n}</div>`
         ).join('');
 
+        // Center: 0
+        const centerHtml = `<div class="dial-number dial-center-number" style="--angle:0deg; --radius:0px" data-value="0" data-ring="center">0</div>`;
+
         dialContainer.innerHTML = `
-            <div class="dial-center" id="dial-toggle-btn">
-                <span class="sign-indicator">+</span>
-            </div>
             <div class="dial-track dial-track-outer"></div>
             <div class="dial-track dial-track-inner"></div>
             <div class="dial-numbers">
                 ${outerHtml}
                 ${innerHtml}
+                ${centerHtml}
             </div>
             <svg class="dial-svg-overlay">
-                 <line id="dial-connector" x1="125" y1="125" x2="125" y2="125" stroke="var(--neon-lime)" stroke-width="2" />
+                 <line id="dial-connector" x1="150" y1="150" x2="150" y2="150" stroke="var(--neon-lime)" stroke-width="2" />
             </svg>
         `;
     }

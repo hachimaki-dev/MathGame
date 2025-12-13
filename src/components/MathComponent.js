@@ -14,19 +14,17 @@ class MathComponent extends Component {
     constructor() {
         super();
 
-        // 3 slots de ecuaciones (siempre 3)
-        // Ahora son objetos: { id, operand1, operand2, operator, result, type, strategy, bonus }
-        this.equations = [];
-        this.maxEquations = 3;
-
         // Generator instance
         this.generator = new EquationGenerator();
 
-        // Estrategias asignadas a cada slot
-        // Slot 0: ADJACENT (1-2 tiles)
-        // Slot 1: NEAR (3-5 tiles)
-        // Slot 2: FLEXIBLE (Any)
+        // List of equations (dynamic size)
+        this.equations = [];
+
+        // Circular strategies for infinite generation
         this.strategies = ['ADJACENT', 'NEAR', 'FLEXIBLE'];
+
+        // Tracking generation cycle
+        this.strategyIndex = 0;
 
         // Resultados siempre son 0-9 (Keypad fijo)
         // this.floatingResults ya no es necesario
@@ -72,8 +70,9 @@ class MathComponent extends Component {
         this.equations = [];
         this.selectedIndex = -1;
 
-        // Generar 3 ecuaciones basándose en las estrategias
-        this.regenerateAllEquations();
+        // Generar lote inicial (ej. 5)
+        this.strategyIndex = 0;
+        this.regenerateAllEquations(5);
 
         this.timeRemaining = this.timeLimit;
     }
@@ -96,23 +95,53 @@ class MathComponent extends Component {
     }
 
     /**
-     * Genera TODAS las ecuaciones respetando estrategias
+     * Genera un lote base de ecuaciones
      */
-    regenerateAllEquations() {
+    regenerateAllEquations(count = 5) {
         this.equations = [];
-        for (let i = 0; i < this.maxEquations; i++) {
-            const strategy = this.strategies[i] || 'FLEXIBLE';
-            this.equations.push(this.generateEquation(strategy));
+        this.strategyIndex = 0;
+        for (let i = 0; i < count; i++) {
+            this.addEquation();
+        }
+        // Select middle one
+        this.selectedIndex = Math.floor(count / 2);
+    }
+
+    /**
+     * Adds a new equation to the end of the list
+     */
+    addEquation() {
+        const strat = this.strategies[this.strategyIndex % this.strategies.length];
+        this.strategyIndex++;
+        this.equations.push(this.generateEquation(strat));
+    }
+
+    /**
+     * Expand the list if needed (Infinite Scroll support)
+     */
+    ensureBuffer(lookAhead = 2) {
+        if (this.selectedIndex >= this.equations.length - lookAhead) {
+            this.addEquation();
+            this.addEquation();
         }
     }
 
     /**
-     * Genera una nueva ecuación para un slot específico
+     * Regenera una ecuación específica (usado tras completarla)
+     * En modo infinito, simplemente la marcamos como "completed" o la reemplazamos
+     * para mantener el flujo, o generamos una nueva al final?
+     * El usuario dice "renovando".
+     * Si la reemplazamos in-place, el carrusel se queda quieto pero cambia contenido.
      */
     regenerateEquation(index) {
-        if (index >= 0 && index < this.maxEquations) {
-            const strategy = this.strategies[index] || 'FLEXIBLE';
-            this.equations[index] = this.generateEquation(strategy);
+        if (index >= 0 && index < this.equations.length) {
+            // Respect original strategy of this slot if possible, or cycle?
+            // Let's reuse the strategy stored in the equation if specific, 
+            // or infer from index cycle.
+            // Better: just generate a NEW equation with same params as 'fresh'
+            const oldEq = this.equations[index];
+            const strat = oldEq.strategy || 'FLEXIBLE';
+            this.equations[index] = this.generateEquation(strat);
         }
     }
 
