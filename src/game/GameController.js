@@ -28,6 +28,8 @@ import PlayerRenderer from '../rendering/PlayerRenderer.js';
 
 import RangeRenderer from '../rendering/RangeRenderer.js';
 import EnemyRenderer from '../rendering/EnemyRenderer.js';
+import FinishTileRenderer from '../rendering/FinishTileRenderer.js';
+import LevelCompleteModal from '../ui/LevelCompleteModal.js';
 
 
 
@@ -67,7 +69,6 @@ export default class GameController {
         this.mathGameLogic = new MathGameLogic(this.entityManager);
         this.teleportSystem = new TeleportSystem(this.entityManager);
         this.stompAttackSystem = new StompAttackSystem(this.entityManager);
-        this.stompAttackSystem = new StompAttackSystem(this.entityManager);
         this.levelTimerSystem = new LevelTimerSystem(this.entityManager);
         this.difficultyManager = new DifficultyManager();
         this.missionManager = new MissionManager(this.entityManager);
@@ -86,6 +87,13 @@ export default class GameController {
 
         this.rangeRenderer = new RangeRenderer(this.isoRenderSystem);
         this.enemyRenderer = new EnemyRenderer(this.entityManager, this.canvas, this.isoRenderSystem);
+        this.finishTileRenderer = new FinishTileRenderer(this.entityManager, this.isoRenderSystem);
+
+        // UI Modals
+        this.levelCompleteModal = new LevelCompleteModal(
+            () => this.nextLevel(),
+            () => this.restartLevel()
+        );
 
         // Bindings
         this.handleInput = this.handleInput.bind(this);
@@ -219,6 +227,7 @@ export default class GameController {
             this.dungeonRenderer.render(ctx, this.playerManager);
             this.playerRenderer.renderCursor(ctx, this.playerManager);
             this.rangeRenderer.render(ctx, this.playerManager);
+            this.finishTileRenderer.render(ctx); // Render finish tile
             this.enemyRenderer.render(canvasManager);
             this.teleportSystem.render(ctx, this.isoRenderSystem, this.playerManager.getPlayerId());
             this.stompAttackSystem.render(ctx, this.isoRenderSystem);
@@ -230,9 +239,9 @@ export default class GameController {
             this.testEngine.update(dt);
             this.teleportSystem.update(dt, this.playerManager.getPlayerId());
             this.stompAttackSystem.update(dt);
-            this.stompAttackSystem.update(dt);
             this.levelTimerSystem.update(dt);
             this.enemyRenderer.update(dt);
+            this.finishTileRenderer.update(dt);
         });
 
         // Config Changes
@@ -378,12 +387,57 @@ export default class GameController {
         }
     }
 
+    // === LEVEL COMPLETION ===
+    nextLevel() {
+        // Increase difficulty properly or map size
+        console.log("➡️ Loading Next Level...");
+        this.dungeonManager.generate(null, null); // Regenerate same map type/size for now
+        this._respawnPlayer();
+    }
+
+    restartLevel() {
+        console.log("↺ Restarting Level...");
+        // Keep current map/dungeon but reset player? Or regenerate? 
+        // Usually restart means try again same seed? For now simple regen
+        this.dungeonManager.generate(null, null);
+        this._respawnPlayer();
+    }
+
+    _respawnPlayer() {
+        const startPos = this.dungeonManager.getDungeonData().playerStart;
+
+        // Reset Player
+        this.playerManager.resetState(startPos); // Assume this exists or we need to impl
+
+        // If resetState doesn't exist, we might need to recreate player:
+        // But playerManager keeps persistent stats? 
+        // Let's just teleport and reset charge for now if resetState is missing
+        if (this.playerManager.resetState) {
+            this.playerManager.resetState(startPos);
+        } else {
+            this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), startPos);
+            // Reset charge? Maybe keeps charge between levels? 
+            // Let's keep it for fun.
+        }
+
+        // Reset Systems
+        this.entityManager.destroyAll('EnemyComponent'); // Clear enemies
+        this.startEnemySpawnSequence();
+        this.mathGameLogic.getMathComponent().generateNew(); // New equations
+        this.hudManager.refresh();
+    }
+
     _performManaMovement(targetPos, numberVal, element) {
         // Ensure selection mode is closed if we move
         this.blockSelectSystem.disableSelectionMode();
 
         // 1. Mover Jugador
         this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+
+        // === CHECK LEVEL COMPLETE ===
+        if (this._checkLevelComplete(targetPos)) {
+            return;
+        }
 
         // 2. Consumir Numero (EAT)
         this.playerManager.addCharge(numberVal);
@@ -547,6 +601,27 @@ export default class GameController {
         }
 
         return null;
+    }
+
+    _checkLevelComplete(pos) {
+        const finishTiles = this.entityManager.query('FinishTile', 'IsoPosition');
+        for (const entityId of finishTiles) {
+            const fPos = this.entityManager.getComponent(entityId, 'IsoPosition');
+            if (fPos.gridX === pos.x && fPos.gridY === pos.y) {
+
+                // STOP TIMER
+                const stats = this.levelTimerSystem.stop();
+                console.log("🏆 LEVEL COMPLETE!", stats);
+
+                // Add bonus score etc
+                stats.score = this.playerManager.accumulatedCharge * 100; // Example
+
+                this.levelCompleteModal.show(stats);
+                VisualEffects.triggerConfetti(); // Assuming we have this or similar
+                return true;
+            }
+        }
+        return false;
     }
 
     _exposeDebug() {

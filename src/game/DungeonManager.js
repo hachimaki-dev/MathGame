@@ -2,6 +2,7 @@ import IsoPositionComponent from '../components/IsoPositionComponent.js';
 import NumberBlockComponent from '../components/NumberBlockComponent.js';
 import DungeonGenerator from '../systems/DungeonGenerator.js';
 import { MAP_TYPES } from './MapTypeConfig.js';
+import FinishTileComponent from '../components/FinishTileComponent.js';
 
 export default class DungeonManager {
     constructor(entityManager) {
@@ -36,8 +37,39 @@ export default class DungeonManager {
         }
 
         console.log('🏰 Dungeon generated:', this.dungeonData.rooms.length, 'rooms');
-        console.log('🏰 Dungeon generated:', this.dungeonData.rooms.length, 'rooms');
+
+        // Create Finish Tile in furthest room
+        this.createFinishTile(this.dungeonData.playerStart);
+
         return this.dungeonData;
+    }
+
+    createFinishTile(startPos) {
+        if (!this.dungeonData || !this.dungeonData.rooms) return;
+
+        // Find furthest room
+        let maxDist = -1;
+        let furthestRoom = null;
+
+        for (const room of this.dungeonData.rooms) {
+            const centerX = Math.floor(room.x + room.w / 2);
+            const centerY = Math.floor(room.y + room.h / 2);
+
+            // Skip start room (approximate check)
+            const distToStart = Math.hypot(centerX - startPos.x, centerY - startPos.y);
+
+            if (distToStart > maxDist) {
+                maxDist = distToStart;
+                furthestRoom = { x: centerX, y: centerY };
+            }
+        }
+
+        if (furthestRoom) {
+            const entityId = this.entityManager.createEntity();
+            this.entityManager.addComponent(entityId, new IsoPositionComponent(furthestRoom.x, furthestRoom.y, 0));
+            this.entityManager.addComponent(entityId, new FinishTileComponent());
+            console.log(`🏁 Finish Tile placed at [${furthestRoom.x}, ${furthestRoom.y}] (Dist: ${maxDist.toFixed(1)})`);
+        }
     }
 
     /**

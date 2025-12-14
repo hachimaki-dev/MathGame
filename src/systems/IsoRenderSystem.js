@@ -43,6 +43,17 @@ class IsoRenderSystem extends System {
     }
 
     /**
+     * Public method to get screen coordinates with camera applied
+     */
+    isoToScreen(gridX, gridY, gridZ) {
+        const screen = this.gridToScreen(gridX, gridY, gridZ);
+        return {
+            x: screen.x + this.cameraX,
+            y: screen.y + this.cameraY
+        };
+    }
+
+    /**
      * Convierte posición de grid a pantalla (sin offset de cámara)
      */
     gridToScreen(gridX, gridY, gridZ, offsetX = 0, offsetY = 0) {

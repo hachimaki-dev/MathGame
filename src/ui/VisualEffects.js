@@ -123,4 +123,80 @@ export default class VisualEffects {
             onComplete: () => toast.remove()
         });
     }
+    static createFloatingText(target, text, options = {}) {
+        let x, y;
+
+        if (target instanceof HTMLElement) {
+            const rect = target.getBoundingClientRect();
+            x = rect.left + rect.width / 2;
+            y = rect.top;
+        } else if (target && target.x !== undefined && target.y !== undefined) {
+            x = target.x;
+            y = target.y;
+        } else {
+            return;
+        }
+
+        const fontSize = options.fontSize || '20px';
+        const color = options.color || '#fff';
+
+        const el = document.createElement('div');
+        el.textContent = text;
+        Object.assign(el.style, {
+            position: 'absolute',
+            left: `${x}px`,
+            top: `${y}px`,
+            color: color,
+            fontSize: fontSize,
+            fontWeight: 'bold',
+            pointerEvents: 'none',
+            zIndex: 3000,
+            textShadow: '0 0 5px black'
+        });
+        document.body.appendChild(el);
+
+        gsap.to(el, {
+            y: y - 50,
+            opacity: 0,
+            duration: 1,
+            ease: "power2.out",
+            onComplete: () => el.remove()
+        });
+    }
+
+    static triggerConfetti() {
+        const count = 50;
+        const colors = ['#00fff2', '#ff0055', '#ccff00', '#ffffff'];
+
+        for (let i = 0; i < count; i++) {
+            const el = document.createElement('div');
+            const size = Math.random() * 10 + 5;
+            Object.assign(el.style, {
+                position: 'fixed',
+                left: '50%',
+                top: '50%',
+                width: `${size}px`,
+                height: `${size}px`,
+                backgroundColor: colors[Math.floor(Math.random() * colors.length)],
+                zIndex: 3000,
+                pointerEvents: 'none'
+            });
+            document.body.appendChild(el);
+
+            const angle = Math.random() * Math.PI * 2;
+            const velocity = Math.random() * 200 + 100;
+            const destX = Math.cos(angle) * velocity;
+            const destY = Math.sin(angle) * velocity;
+
+            gsap.to(el, {
+                x: destX,
+                y: destY,
+                opacity: 0,
+                rotation: Math.random() * 360,
+                duration: Math.random() * 1 + 0.5,
+                ease: "power2.out",
+                onComplete: () => el.remove()
+            });
+        }
+    }
 }

@@ -14,6 +14,9 @@ export default class LevelTimerSystem extends System {
 
     stop() {
         this.isRunning = false;
+        return {
+            time: this.getTimeFormatted()
+        };
     }
 
     reset() {
