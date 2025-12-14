@@ -60,6 +60,14 @@ export default class PlayerManager {
         return amount;
     }
 
+    resetState(startPos) {
+        this.accumulatedCharge = 0;
+        const pos = this.entityManager.getComponent(this.playerId, 'IsoPosition');
+        if (pos) {
+            pos.setPosition(startPos.x, startPos.y, 0);
+        }
+    }
+
     getPlayerId() {
         return this.playerId;
     }
