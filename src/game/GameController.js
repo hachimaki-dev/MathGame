@@ -23,7 +23,15 @@ import MissionManager from './MissionManager.js';
 // Rendering
 import DungeonRenderer from '../rendering/DungeonRenderer.js';
 import PlayerRenderer from '../rendering/PlayerRenderer.js';
+
 import RangeRenderer from '../rendering/RangeRenderer.js';
+import EnemyRenderer from '../rendering/EnemyRenderer.js';
+
+
+
+import EnemySystem from '../systems/EnemySystem.js';
+import EnemyFactory from '../game/EnemyFactory.js';
+import IsoPositionComponent from '../components/IsoPositionComponent.js';
 
 // Utils / Audio
 import TestEngine from '../testing/TestEngine.js';
@@ -45,8 +53,10 @@ export default class GameController {
         // Core Systems
         this.isoRenderSystem = new IsoRenderSystem(this.entityManager);
         this.mathSystem = new MathSystem(this.entityManager);
+        this.enemySystem = new EnemySystem(this.entityManager);
 
         this.game.addSystem(this.mathSystem);
+        this.game.addSystem(this.enemySystem);
         this.game.addSystem(this.isoRenderSystem);
 
         // Subsystems
@@ -56,7 +66,10 @@ export default class GameController {
         this.teleportSystem = new TeleportSystem(this.entityManager);
         this.difficultyManager = new DifficultyManager();
         this.missionManager = new MissionManager(this.entityManager);
+
         this.blockSelectSystem = new BlockSelectSystem(this.entityManager, this.canvas.canvas, this.isoRenderSystem);
+
+        this.enemyFactory = new EnemyFactory(this.entityManager);
 
         // UI
         this.dialController = new RadialDialController(this.mathGameLogic);
@@ -65,7 +78,9 @@ export default class GameController {
         // Renderers
         this.dungeonRenderer = new DungeonRenderer(this.entityManager, this.dungeonManager, this.isoRenderSystem, this.testEngine);
         this.playerRenderer = new PlayerRenderer(this.isoRenderSystem, this.testEngine);
+
         this.rangeRenderer = new RangeRenderer(this.isoRenderSystem);
+        this.enemyRenderer = new EnemyRenderer(this.entityManager, this.canvas, this.isoRenderSystem);
 
         // Bindings
         this.handleInput = this.handleInput.bind(this);
@@ -111,6 +126,7 @@ export default class GameController {
         this.blockSelectSystem.setPlayer(playerId, this.mathGameLogic.mathEntityId);
 
         this.isoRenderSystem.setFollowTarget(playerId);
+        this.enemySystem.setPlayer(playerId);
 
         // Init Math
         this.mathGameLogic.initialize((strategy) => {
@@ -131,8 +147,112 @@ export default class GameController {
 
         this.game.start();
 
+        // Start Cinematic Spawn Sequence instead of immediate play
+        this.startEnemySpawnSequence();
+
         this._exposeDebug();
         console.log('✅ Ready!');
+    }
+
+    async startEnemySpawnSequence() {
+        console.log("🎬 Starting Enemy Spawn Sequence...");
+
+        // 1. Identify Spawn Candidates
+        const dData = this.dungeonManager.getDungeonData();
+        const startPos = dData.playerStart;
+        const walkable = [];
+
+        // Find adjacent tiles for TEST ENEMY
+        const neighbors = [
+            { x: startPos.x + 1, y: startPos.y },
+            { x: startPos.x - 1, y: startPos.y },
+            { x: startPos.x, y: startPos.y + 1 },
+            { x: startPos.x, y: startPos.y - 1 }
+        ];
+
+        let testSpawnPos = null;
+        for (const n of neighbors) {
+            if (n.x >= 0 && n.x < dData.width && n.y >= 0 && n.y < dData.height) {
+                if (dData.map[n.y][n.x] === 1) { // Walkable
+                    // Use first valid neighbor
+                    testSpawnPos = n;
+                    break;
+                }
+            }
+        }
+
+        // Identify other spawn locations
+        for (let y = 0; y < dData.height; y++) {
+            for (let x = 0; x < dData.width; x++) {
+                if (dData.map[y][x] === 1) {
+                    if (x !== startPos.x || y !== startPos.y) {
+                        // Don't use test spawn pos for randoms
+                        if (!testSpawnPos || (x !== testSpawnPos.x || y !== testSpawnPos.y)) {
+                            walkable.push({ x, y });
+                        }
+                    }
+                }
+            }
+        }
+
+        const enemiesToSpawn = [];
+
+        // FORCING TEST ENEMY
+        if (testSpawnPos) {
+            console.log("📍 FOUND TEST SPAWN POS:", testSpawnPos);
+            enemiesToSpawn.push(testSpawnPos);
+        } else {
+            console.warn("⚠️ COULD NOT FIND ADJACENT TILE FOR TEST ENEMY!");
+        }
+
+        // Add 1 random enemy too
+        if (walkable.length > 0) {
+            const idx = Math.floor(Math.random() * walkable.length);
+            enemiesToSpawn.push(walkable[idx]);
+        }
+
+        const playerId = this.playerManager.getPlayerId();
+
+        // Wait a bit before starting
+        await this._wait(500);
+
+        for (const pos of enemiesToSpawn) {
+            // Create a target for camera
+            const camTargetId = this._createCameraTarget(pos.x, pos.y);
+            this.isoRenderSystem.setFollowTarget(camTargetId, false); // Smooth pan
+
+            // Wait for camera to pan (approx 800ms)
+            await this._wait(800);
+
+            // Spawn Enemy
+            const id = this.enemyFactory.createEnemy(pos.x, pos.y, 1);
+            console.log(`✨ Spawned Enemy at (${pos.x}, ${pos.y}) -> ID: ${id}`);
+
+            // Wait for spawn animation
+            await this._wait(600);
+
+            // Cleanup Target
+            this.entityManager.destroyEntity(camTargetId);
+        }
+
+        // 4. Return Camera to Player
+        this.isoRenderSystem.setFollowTarget(playerId, false); // Smooth pan back to player
+        await this._wait(500);
+
+        console.log("🎬 Spawn Sequence Complete");
+    }
+
+    _createCameraTarget(x, y) {
+        const id = this.entityManager.createEntity();
+        // Add IsoPosition so RenderSystem can follow it
+        // We do NOT add a Sprite, so it's invisible
+        const isoPos = new IsoPositionComponent(x, y);
+        this.entityManager.addComponent(id, isoPos);
+        return id;
+    }
+
+    _wait(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
     }
 
     setupEvents() {
@@ -146,6 +266,7 @@ export default class GameController {
             this.dungeonRenderer.render(ctx, this.playerManager);
             this.playerRenderer.renderCursor(ctx, this.playerManager);
             this.rangeRenderer.render(ctx, this.playerManager);
+            this.enemyRenderer.render(canvasManager); // Render enemies on top of map
 
             // Render FX
             this.teleportSystem.render(ctx, this.isoRenderSystem, this.playerManager.getPlayerId());
@@ -158,6 +279,7 @@ export default class GameController {
         EventBus.on('game:update', (dt) => {
             this.testEngine.update(dt);
             this.teleportSystem.update(dt, this.playerManager.getPlayerId());
+            this.enemyRenderer.update(dt); // Update enemy animations
         });
 
         // Config Changes
@@ -213,6 +335,13 @@ export default class GameController {
 
     // Bridge Logic (Input -> Game Action)
     handleInput(number, element, options = {}) {
+        // 1. Check Combat Interaction first
+        const combatEnemyId = this.enemySystem.getCombatTarget();
+        if (combatEnemyId) {
+            this._handleCombatInput(number, element, combatEnemyId);
+            return;
+        }
+
         const math = this.mathGameLogic.getMathComponent();
         if (!math) return;
 
@@ -356,7 +485,51 @@ export default class GameController {
         this.hudManager.refresh();
     }
 
-    _exposeDebug() {
+    _handleCombatInput(number, element, enemyId) {
+        const combat = this.entityManager.getComponent(enemyId, 'CombatComponent');
+        if (!combat || !combat.active) return;
+
+        // Buscar si el número propuesto mata a alguno de la cabeza
+        // Check if equation result matches any head number
+        const math = this.mathGameLogic.getMathComponent();
+        const result = math.tryMatch(number); // Validate equation logic first
+
+        if (result.correct) {
+            // Check if result matches any of the enemy's numbers
+            const idx = combat.headNumbers.indexOf(result.result); // Using result value
+
+            if (idx !== -1) {
+                // HIT!
+                combat.headNumbers.splice(idx, 1);
+
+                // FX
+                VisualEffects.createLaserEffect(element, { x: window.innerWidth / 2, y: window.innerHeight / 2 }); // Generic center for now
+                EventBus.emit('math:correct'); // Play sound
+                this.hudManager.refresh(); // Clear input
+                this.regenerateEquations();
+
+                // Check Death
+                if (combat.headNumbers.length === 0) {
+                    // Enemy Defeated
+                    console.log("ENEMY DEFEATED!");
+                    EventBus.emit('enemy:death', { enemyId });
+                    this.entityManager.removeEntity(enemyId);
+                    VisualEffects.triggerShatterEffect(); // Good shatter
+                    // Bonus?
+                }
+            } else {
+                // Correct Math, but Wrong Target (Enemy doesn't have that number)
+                // Penalty? Or just ignore? 
+                // For now: Treat as wrong to encourage precision
+                this._handleWrongAnswer(element, result, { isCombat: true });
+            }
+        } else {
+            // Wrong Math
+            this._handleWrongAnswer(element, result, { isCombat: true });
+        }
+    }
+
+    _exposeDebug() { // Keeping existing exposeDebug
         window.DEBUG = {
             gameController: this,
             game: this.game,

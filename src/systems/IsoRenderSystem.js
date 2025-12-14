@@ -29,14 +29,16 @@ class IsoRenderSystem extends System {
         this.screenCenterY = 140;
     }
 
-    setFollowTarget(entityId) {
+    setFollowTarget(entityId, snap = true) {
         this.followEntityId = entityId;
-        // Inicializar cámara inmediatamente
-        const isoPos = this.getComponent(entityId, 'IsoPosition');
-        if (isoPos) {
-            const pos = this.gridToScreen(isoPos.gridX, isoPos.gridY, isoPos.gridZ);
-            this.cameraX = this.screenCenterX - pos.x;
-            this.cameraY = this.screenCenterY - pos.y;
+        // Inicializar cámara inmediatamente solo si snap es true
+        if (snap) {
+            const isoPos = this.getComponent(entityId, 'IsoPosition');
+            if (isoPos) {
+                const pos = this.gridToScreen(isoPos.gridX, isoPos.gridY, isoPos.gridZ);
+                this.cameraX = this.screenCenterX - pos.x;
+                this.cameraY = this.screenCenterY - pos.y;
+            }
         }
     }
 
