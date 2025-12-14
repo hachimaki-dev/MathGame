@@ -85,36 +85,38 @@ export default class EnemyFactory {
     }
 
     /**
-     * Genera 7 frames de sprites para el enemigo (5 movimiento + 2 ataque)
+     * Generates frames of sprites for the enemy (5 move + 2 attack)
+     * Now supports variable sizes defined in variant.size (default 16)
      */
     _generateSprites(variant) {
         const frames = [];
         const palette = variant.palette;
         const shape = variant.shape;
+        const size = variant.size || 16; // Default to 16x16
 
-        // Generar frames de movimiento (0-4)
+        // Generate move frames (0-4)
         for (let f = 0; f < 5; f++) {
-            frames.push(this._generateFrame(palette, shape, 'move', f));
+            frames.push(this._generateFrame(palette, shape, 'move', f, size));
         }
 
-        // Generar frames de ataque (5-6)
+        // Generate attack frames (5-6)
         for (let f = 0; f < 2; f++) {
-            frames.push(this._generateFrame(palette, shape, 'attack', f));
+            frames.push(this._generateFrame(palette, shape, 'attack', f, size));
         }
 
         return frames;
     }
 
     /**
-     * Genera un frame individual de 16x16
+     * Generates an individual frame of size x size
      */
-    _generateFrame(palette, shape, animType, frameIndex) {
+    _generateFrame(palette, shape, animType, frameIndex, size) {
         const matrix = [];
 
-        for (let y = 0; y < 16; y++) {
+        for (let y = 0; y < size; y++) {
             const row = [];
-            for (let x = 0; x < 16; x++) {
-                const pixel = this._getPixelForShape(x, y, shape, palette, animType, frameIndex);
+            for (let x = 0; x < size; x++) {
+                const pixel = this._getPixelForShape(x, y, shape, palette, animType, frameIndex, size);
                 row.push(pixel);
             }
             matrix.push(row);
@@ -124,270 +126,342 @@ export default class EnemyFactory {
     }
 
     /**
-     * Determina el color del pixel basado en la forma
+     * Determines pixel color based on shape and size
      */
-    _getPixelForShape(x, y, shape, palette, animType, frameIndex) {
-        const cx = 7.5; // Centro X
-        const cy = 7.5; // Centro Y
-        const dist = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
+    _getPixelForShape(x, y, shape, palette, animType, frameIndex, size) {
+        const center = (size - 1) / 2;
+        const dist = Math.sqrt((x - center) ** 2 + (y - center) ** 2);
 
-        // Offset de animación
+        // Animation offset
         const breathe = Math.sin(frameIndex * 0.8) * 0.5;
         const bounce = animType === 'move' ? Math.sin(frameIndex * 1.5) * 1.5 : 0;
 
+        // Context object for generators
+        const ctx = { x, y, dist, center, size, breathe, bounce, frameIndex, animType, palette };
+
         switch (shape) {
-            case 'blob':
-                return this._generateBlobPixel(x, y, dist, palette, breathe, bounce);
-            case 'pointed':
-                return this._generatePointedPixel(x, y, dist, palette, breathe, animType);
-            case 'blocky':
-                return this._generateBlockyPixel(x, y, palette, breathe);
-            case 'wispy':
-                return this._generateWispyPixel(x, y, dist, palette, frameIndex);
-            case 'chest':
-                return this._generateChestPixel(x, y, palette, animType);
-            case 'geometric':
-                return this._generateGeometricPixel(x, y, dist, palette, frameIndex);
-            case 'jagged':
-                return this._generateJaggedPixel(x, y, dist, palette, breathe, frameIndex);
-            case 'eye':
-                return this._generateEyePixel(x, y, dist, palette, breathe, animType);
-            case 'glitch':
-                return this._generateGlitchPixel(x, y, palette, frameIndex);
-            default:
-                return this._generateBlobPixel(x, y, dist, palette, breathe, bounce);
+            case 'blob': return this._generateBlobPixel(ctx);
+            case 'pointed': return this._generatePointedPixel(ctx);
+            case 'blocky': return this._generateBlockyPixel(ctx);
+            case 'wispy': return this._generateWispyPixel(ctx);
+            case 'chest': return this._generateChestPixel(ctx);
+            case 'geometric': return this._generateGeometricPixel(ctx);
+            case 'jagged': return this._generateJaggedPixel(ctx);
+            case 'eye': return this._generateEyePixel(ctx);
+            case 'glitch': return this._generateGlitchPixel(ctx);
+
+            // New Shapes
+            case 'winged': return this._generateWingedPixel(ctx);
+            case 'shell': return this._generateShellPixel(ctx);
+            case 'hourglass': return this._generateHourglassPixel(ctx);
+            case 'void': return this._generateVoidPixel(ctx);
+            case 'hydra': return this._generateHydraPixel(ctx);
+
+            default: return this._generateBlobPixel(ctx);
         }
     }
 
-    // === GENERADORES DE FORMA ===
+    // === SHAPE GENERATORS ===
 
-    _generateBlobPixel(x, y, dist, palette, breathe, bounce) {
+    _generateBlobPixel({ x, y, dist, center, palette, breathe, bounce }) {
         const adjustedY = y - bounce * 0.3;
-        const adjustedDist = Math.sqrt((x - 7.5) ** 2 + (adjustedY - 7.5) ** 2);
+        const adjustedDist = Math.sqrt((x - center) ** 2 + (adjustedY - center) ** 2);
+        const radius = center * 0.7; // ~5.25 for 16x16
 
-        if (adjustedDist < 5 + breathe) {
-            // Núcleo
-            if (adjustedDist < 3) {
-                return this._varyColor(palette.secondary, 15);
-            }
-            // Cuerpo principal
-            if (adjustedDist < 4.5 + breathe) {
-                return this._varyColor(palette.primary, 20);
-            }
-            // Borde con highlight
+        if (adjustedDist < radius + breathe) {
+            if (adjustedDist < radius * 0.6) return this._varyColor(palette.secondary, 15);
+            if (adjustedDist < radius * 0.9 + breathe) return this._varyColor(palette.primary, 20);
             return this._varyColor(palette.highlight, 10);
         }
 
-        // Ojos (posición 5,5 y 10,5)
-        if ((x === 5 || x === 10) && y === 5) {
-            return palette.eye;
-        }
+        // Eyes (relative)
+        const eyeY = Math.floor(center * 0.7);
+        const eyeX1 = Math.floor(center * 0.7);
+        const eyeX2 = Math.ceil(center * 1.3);
+
+        if ((x === eyeX1 || x === eyeX2) && y === eyeY) return palette.eye;
 
         return null;
     }
 
-    _generatePointedPixel(x, y, dist, palette, breathe, animType) {
-        // Forma triangular con cuernos
-        const triangleBase = 14 - y;
-        const inTriangle = Math.abs(x - 7.5) < triangleBase / 2.5;
+    _generatePointedPixel({ x, y, dist, center, size, palette }) {
+        // Triangle shape
+        const triangleBase = size - 2 - y;
+        // Simple conic check: |x - center| < (y from bottom factor)
+        // Let's upscale the logic:
+        const widthAtY = (y / size) * (size * 0.8) + 1; // Wider at bottom
 
-        if (!inTriangle) return null;
+        // Inverted triangle / cone
+        // Actually original was "triangleBase = 14 - y", so wider at bottom?
+        // Let's do a simple cone pointing up.
 
-        // Cuernos
-        if (y < 4 && (x === 4 || x === 11)) {
+        const relY = y / size; // 0 to 1
+        const maxW = size * 0.4;
+        const currW = relY * maxW + 1;
+
+        // Custom shape for "Imp" style
+        const inShape = Math.abs(x - center) < ((y * 0.6) + 1) && y < size - 2;
+
+        if (!inShape) return null;
+
+        // Horns
+        if (y < size * 0.25 && (Math.abs(x - center) > size * 0.15)) {
             return palette.highlight;
         }
 
-        // Cuerpo
-        if (y > 3 && y < 14) {
-            if (dist < 3) return palette.secondary;
-            return this._varyColor(palette.primary, 15);
-        }
+        if (dist < size * 0.2) return palette.secondary;
 
-        // Ojos brillantes
-        if ((x === 6 || x === 9) && y === 7) {
-            return palette.eye;
-        }
+        // Eyes
+        if (Math.abs(y - size * 0.45) < 1 && Math.abs(x - center - size * 0.15) < 1.5 && x > center) return palette.eye;
+        if (Math.abs(y - size * 0.45) < 1 && Math.abs(x - center + size * 0.15) < 1.5 && x < center) return palette.eye;
 
-        return null;
+        return this._varyColor(palette.primary, 15);
     }
 
-    _generateBlockyPixel(x, y, palette, breathe) {
-        // Forma cuadrada con bordes irregulares
-        if (x < 3 || x > 12 || y < 2 || y > 13) return null;
+    _generateBlockyPixel({ x, y, size, palette }) {
+        const margin = size * 0.15;
+        if (x < margin || x > size - margin || y < margin || y > size - margin) return null;
 
-        // Grietas aleatorias
-        const crack = ((x * 7 + y * 13) % 5) === 0;
-        if (crack && (x + y) % 3 === 0) {
-            return palette.secondary;
-        }
+        const crack = ((x * 7 + y * 13) % 7) === 0;
+        if (crack) return palette.secondary;
 
-        // Ojos
-        if ((x === 5 || x === 10) && y === 6) {
+        // Eyes
+        const eyeY = Math.floor(size * 0.4);
+        if ((Math.abs(x - size * 0.35) < 1 || Math.abs(x - size * 0.65) < 1) && Math.abs(y - eyeY) < 1) {
             return palette.eye;
         }
 
-        // Bordes más oscuros
-        if (x === 3 || x === 12 || y === 2 || y === 13) {
+        // Borders
+        if (x < margin + 1 || x > size - margin - 1 || y < margin + 1 || y > size - margin - 1) {
             return palette.secondary;
         }
 
         return this._varyColor(palette.primary, 25);
     }
 
-    _generateWispyPixel(x, y, dist, palette, frameIndex) {
-        // Forma etérea con transparencia simulada
-        const wave = Math.sin(x * 0.5 + frameIndex * 2) * 2;
+    _generateWispyPixel({ x, y, center, size, palette, frameIndex }) {
+        const wave = Math.sin(x * 0.5 + frameIndex * 2) * (size * 0.1);
         const adjustedY = y + wave;
+        const wispDist = Math.sqrt((x - center) ** 2 + (adjustedY - center) ** 2);
 
-        const wispDist = Math.sqrt((x - 7.5) ** 2 + (adjustedY - 8) ** 2);
+        if (wispDist > size * 0.45) return null;
 
-        if (wispDist > 7) return null;
-
-        // Gradiente de opacidad (simulado con variación de color)
-        const fade = 1 - (wispDist / 7);
+        const fade = 1 - (wispDist / (size * 0.45));
         const faded = {
             r: Math.floor(palette.primary.r * fade + palette.highlight.r * (1 - fade)),
             g: Math.floor(palette.primary.g * fade + palette.highlight.g * (1 - fade)),
             b: Math.floor(palette.primary.b * fade + palette.highlight.b * (1 - fade))
         };
 
-        // Ojos
-        if ((x === 6 || x === 9) && y === 6) {
+        // Eyes
+        if (Math.abs(y - center * 0.8) < 1 && Math.abs(Math.abs(x - center) - size * 0.15) < 1) {
             return palette.eye;
         }
 
         return this._varyColor(faded, 30);
     }
 
-    _generateChestPixel(x, y, palette, animType) {
-        // Forma de cofre
-        if (x < 2 || x > 13 || y < 4 || y > 12) return null;
+    _generateChestPixel({ x, y, size, palette }) {
+        const margin = size * 0.15;
+        if (x < margin || x > size - margin || y < size * 0.25 || y > size - margin) return null;
 
-        // Tapa del cofre
-        if (y < 7) {
-            if (y === 4 || x === 2 || x === 13) {
-                return palette.secondary;
-            }
+        // Lid
+        if (y < size * 0.45) {
+            if (y > size * 0.25 && (x < margin + 1 || x > size - margin - 1 || Math.abs(y - size * 0.45) < 1)) return palette.secondary;
             return palette.primary;
         }
 
-        // Cerradura dorada
-        if (x >= 6 && x <= 9 && y >= 7 && y <= 9) {
-            return palette.highlight;
-        }
+        // Lock
+        if (Math.abs(x - size / 2) < size * 0.1 && Math.abs(y - size * 0.5) < size * 0.1) return palette.highlight;
 
-        // Base
         return this._varyColor(palette.primary, 15);
     }
 
-    _generateGeometricPixel(x, y, dist, palette, frameIndex) {
-        // Forma de calculadora/robot
+    _generateGeometricPixel({ x, y, size, palette, frameIndex }) {
         const glow = Math.sin(frameIndex * 3) > 0;
+        const margin = size * 0.2;
 
-        // Cuerpo rectangular
-        if (x < 4 || x > 11 || y < 2 || y > 13) return null;
+        // Rect body
+        if (x < margin || x > size - margin || y < margin || y > size - margin) return null;
 
-        // Pantalla
-        if (x >= 5 && x <= 10 && y >= 3 && y <= 6) {
+        // Screen
+        if (x > size * 0.3 && x < size * 0.7 && y > size * 0.25 && y < size * 0.45) {
             return glow ? palette.highlight : palette.eye;
         }
 
-        // Botones (calculadora)
-        if (y >= 8 && y <= 12) {
-            if ((x - 5) % 2 === 0 && (y - 8) % 2 === 0) {
-                return palette.highlight;
-            }
+        // Buttons
+        if (y > size * 0.55 && y < size * 0.8) {
+            if ((Math.floor(x) % 2 === 0) && (Math.floor(y) % 2 === 0)) return palette.highlight;
         }
 
-        // Cuerpo
-        if (x === 4 || x === 11 || y === 2 || y === 13) {
-            return palette.secondary;
-        }
-
+        if (x < margin + 1 || x > size - margin - 1) return palette.secondary;
         return palette.primary;
     }
 
-    _generateJaggedPixel(x, y, dist, palette, breathe, frameIndex) {
-        // CHISPA: Bola de pinchos errática
-        const angle = Math.atan2(y - 7.5, x - 7.5);
-        const spikes = Math.sin(angle * 5 + frameIndex) * 2;
+    _generateJaggedPixel({ x, y, dist, center, size, palette, frameIndex }) {
+        const angle = Math.atan2(y - center, x - center);
+        const spikes = Math.sin(angle * 5 + frameIndex) * (size * 0.15);
 
-        // Base irregular
-        if (dist > 6 + spikes) return null;
+        if (dist > (size * 0.35) + spikes) return null;
+        if (dist < size * 0.15) return palette.highlight;
 
-        // Centro caliente
-        if (dist < 2.5) return palette.highlight;
-
-        // Ojos locos
-        if ((x === 5 || x === 10) && y === 6) {
-            // Parpadeo aleatorio
+        // Eyes
+        if (Math.abs(y - center * 0.8) < 1 && Math.abs(Math.abs(x - center) - size * 0.15) < 1) {
             if (Math.random() > 0.9) return palette.highlight;
             return palette.eye;
         }
 
-        // Cuerpo agrietado
-        if ((x + y + frameIndex) % 3 === 0) return palette.secondary;
-
+        if ((Math.floor(x + y + frameIndex)) % 3 === 0) return palette.secondary;
         return palette.primary;
     }
 
-    _generateEyePixel(x, y, dist, palette, breathe, animType) {
-        // CENTINELA: Pirámide con ojo flotante
+    _generateEyePixel({ x, y, center, size, palette, breathe }) {
+        // Pyramid
+        const triY = y + (Math.sin(breathe) * 1);
+        if (triY < size * 0.1) return null;
 
-        // Forma triangular (Pirámide)
-        const triY = y + (Math.sin(breathe) * 1); // Hover effect
-        if (triY < 2) return null; // Top invisible
+        const widthAtY = (triY - size * 0.1) * 0.9;
+        if (Math.abs(x - center) > widthAtY) return null;
 
-        const widthAtY = (triY - 2) * 0.9;
-        if (Math.abs(x - 7.5) > widthAtY) return null;
-
-        // El gran ojo
-        const eyeDist = Math.sqrt((x - 7.5) ** 2 + (triY - 8) ** 2);
-        if (triY > 5 && triY < 11 && eyeDist < 3.5) {
-            if (eyeDist < 1.0) return palette.eye; // Pupila
-            if (eyeDist < 2.5) return palette.highlight; // Esclerótica
-            return palette.secondary; // Borde del ojo
-        }
-
-        // Cuerpo base
-        if (triY > 12) return palette.secondary; // Base oscura
-
-        // Rayas tecnológicas
-        if (Math.floor(triY) % 3 === 0) return palette.highlight;
-
-        return palette.primary;
-    }
-
-    _generateGlitchPixel(x, y, palette, frameIndex) {
-        // LA MATRIZ: Cuadrado corrupto cambiante
-
-        // Desplazamiento aleatorio de filas (glitch effect)
-        let shiftedX = x;
-        if (Math.random() < 0.1) shiftedX += Math.floor(Math.random() * 4 - 2);
-
-        if (shiftedX < 2 || shiftedX > 13 || y < 2 || y > 13) return null;
-
-        // Ruido digital
-        const noise = (shiftedX * y * frameIndex) % 7;
-
-        if (noise === 0) return null; // Pixel muerto (transparente)
-
-        // Núcleo inestable
-        if (x > 5 && x < 10 && y > 5 && y < 10) {
-            const coreNoise = Math.random();
-            if (coreNoise > 0.8) return palette.highlight;
-            if (coreNoise > 0.5) return palette.eye;
-        }
-
-        // Marco corrupto
-        if (x === 2 || x === 13 || y === 2 || y === 13) {
-            if (frameIndex % 2 === 0) return palette.highlight;
+        // Eye
+        const eyeDist = Math.sqrt((x - center) ** 2 + (triY - center) ** 2);
+        if (triY > size * 0.3 && triY < size * 0.7 && eyeDist < size * 0.25) {
+            if (eyeDist < size * 0.08) return palette.eye;
+            if (eyeDist < size * 0.20) return palette.highlight;
             return palette.secondary;
+        }
+
+        if (triY > size * 0.85) return palette.secondary;
+        if (Math.floor(triY) % 3 === 0) return palette.highlight;
+        return palette.primary;
+    }
+
+    _generateGlitchPixel({ x, y, size, palette, frameIndex }) {
+        let sx = x;
+        if (Math.random() < 0.1 * (size / 16)) sx += Math.floor(Math.random() * 4 - 2); // More glitch on bigger?
+
+        const margin = size * 0.15;
+        if (sx < margin || sx > size - margin || y < margin || y > size - margin) return null;
+
+        const noise = (Math.floor(sx * y * frameIndex)) % 7;
+        if (noise === 0) return null;
+
+        if (Math.abs(x - size / 2) < size * 0.15 && Math.abs(y - size / 2) < size * 0.15) {
+            return Math.random() > 0.5 ? palette.highlight : palette.eye;
         }
 
         if (noise < 3) return palette.secondary;
         return palette.primary;
+    }
+
+    // === NEW SHAPES ===
+
+    _generateWingedPixel({ x, y, size, center, palette, breathe }) {
+        // VAMPIRE Bat-like shape
+        const flap = Math.sin(breathe * 2) * (size * 0.2); // Wing flap
+
+        // Body (Circle)
+        const bodyDist = Math.sqrt((x - center) ** 2 + (y - center) ** 2);
+        if (bodyDist < size * 0.2) return palette.secondary;
+
+        // Wings
+        const wingY = y - flap;
+        const wingX = Math.abs(x - center);
+
+        // Wings are roughly parabolic archs
+        const wingTop = center - (wingX * 0.5);
+        const wingBot = center + (wingX * 0.2);
+
+        if (wingX > size * 0.2 && wingX < size * 0.45) {
+            if (y > wingTop && y < wingBot) return palette.primary;
+        }
+
+        // Eyes
+        if (Math.abs(y - center) < 1 && Math.abs(wingX - size * 0.1) < 1) return palette.eye;
+
+        return null;
+    }
+
+    _generateShellPixel({ x, y, size, center, palette }) {
+        // SHIELD Turtle/Beetle
+        const dist = Math.sqrt((x - center) ** 2 + (y - center) ** 2);
+
+        // Shell outline
+        if (dist > size * 0.45) return null;
+
+        // Shell pattern (hexagons or grid)
+        if (dist < size * 0.35) {
+            const pattern = (Math.floor(x / 2) + Math.floor(y / 2)) % 2 === 0;
+            if (pattern) return palette.primary;
+            return palette.secondary;
+        }
+
+        // Rim
+        return palette.highlight;
+    }
+
+    _generateHourglassPixel({ x, y, size, center, palette, frameIndex }) {
+        // HOURGLASS
+        const width = size * 0.7; // Width at top/bottom
+        const half = size / 2;
+        const relY = Math.abs(y - half); // Distance from equator
+
+        const allowedWidth = (relY / half) * width * 0.8 + (width * 0.2);
+
+        if (Math.abs(x - center) > allowedWidth) return null;
+        if (y < size * 0.1 || y > size * 0.9) return palette.secondary; // Caps
+
+        // Sand falling
+        const sandFlow = (Math.floor(y + frameIndex) % 4 === 0);
+        if (Math.abs(x - center) < 1 && sandFlow) return palette.highlight;
+
+        // Glass
+        if (Math.abs(x - center) > allowedWidth * 0.8) return palette.highlight; // Glass glint
+
+        return palette.primary;
+    }
+
+    _generateVoidPixel({ x, y, size, center, palette, frameIndex }) {
+        // VOID DEVOURER - Spinning singularity
+        const angle = Math.atan2(y - center, x - center);
+        const dist = Math.sqrt((x - center) ** 2 + (y - center) ** 2);
+
+        const spiral = angle + dist * 0.5 - frameIndex * 0.2;
+
+        if (dist > size * 0.45) return null;
+
+        if (dist < size * 0.15) return palette.eye; // The singularity eye
+
+        if (Math.sin(spiral * 3) > 0) return palette.primary;
+        return palette.secondary;
+    }
+
+    _generateHydraPixel({ x, y, size, center, palette, breathe }) {
+        // CHAOS HYDRA - Multi-headed serpent blob
+        // Main body
+        if (y > size * 0.6) {
+            const bodyW = (size * 0.3) * Math.sin((y / size) * Math.PI);
+            if (Math.abs(x - center) < bodyW + size * 0.1) return palette.primary;
+        }
+
+        // Heads (3 heads)
+        const headY = size * 0.3 + Math.sin(breathe) * 2;
+
+        // Left, Center, Right
+        const heads = [-0.25, 0, 0.25];
+
+        for (const h of heads) {
+            const hx = center + (h * size);
+            const hDist = Math.sqrt((x - hx) ** 2 + (y - headY) ** 2);
+            if (hDist < size * 0.12) {
+                if (hDist < size * 0.04) return palette.eye;
+                return palette.secondary;
+            }
+            // Necks
+            if (y > headY && y < size * 0.7 && Math.abs(x - hx) < size * 0.05) return palette.primary;
+        }
+
+        return null;
     }
 
     // === UTILIDADES ===

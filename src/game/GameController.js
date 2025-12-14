@@ -315,11 +315,46 @@ export default class GameController {
         });
 
         // === NEW ENEMY MECHANICS ===
-        EventBus.on('boss:action', ({ type, bossId }) => {
+        EventBus.on('boss:action', ({ type, bossId, x, y }) => {
             if (type === 'summon') {
                 this._bossSummonMinion(bossId);
             }
+            if (type === 'void_trail') {
+                this._createVoidTrail(x, y);
+            }
         });
+
+        EventBus.on('enemy:attempt_move', ({ entityId, x, y, canBreakWalls }) => {
+            if (canBreakWalls) {
+                this._handleWallBreak(entityId, x, y);
+            }
+        });
+    }
+
+    _createVoidTrail(x, y) {
+        // Spawn a static hazard (using a stationary slime for now)
+        // Ideally we'd have a 'Hazard' entity type
+        console.log(`🌌 Void Trail left at ${x},${y}`);
+        // Chance to spawn a mine
+        if (Math.random() < 0.5) {
+            this.enemyFactory.createEnemy(x, y, 1, 'MINION_EXPLOSIVE');
+        }
+    }
+
+    _handleWallBreak(entityId, x, y) {
+        const dData = this.dungeonManager.getDungeonData();
+        if (x >= 0 && x < dData.width && y >= 0 && y < dData.height) {
+            if (dData.map[y][x] === 0) { // If Wall
+                console.log(`🔨 Juggernaut breaks wall at ${x},${y}`);
+                dData.map[y][x] = 1; // Turn to floor
+                VisualEffects.showToast("CRASH!", "error");
+                this.dungeonRenderer.render(this.game.canvas.ctx, this.playerManager); // Force re-render
+
+                // Allow enemy to move into it immediately?
+                // EnemySystem has likely already passed the opportunity for this frame, 
+                // but next frame it will see a floor and move.
+            }
+        }
     }
 
     _bossSummonMinion(bossId) {

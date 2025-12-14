@@ -112,34 +112,35 @@ export default class EnemySystem extends System {
 
             // B. BOSS SUMMONER (Teleport/Summon)
             if (enemyComp.variant && enemyComp.variant.isBoss) {
-                // Simple Boss AI: 1/3 chance to do nothing (cast spell?), 1/3 move, 1/3 attack
-                // For MVP, if far away, just wait (menacingly) or summon
-                if (dist > 3 && Math.random() < 0.3) {
-                    EventBus.emit('boss:action', { type: 'summon', bossId: entityId });
-                    return; // Consumes turn
+                // BOSS LOGIC
+                if (Math.random() < 0.3) {
+                    // 30% chance to do special boss action
+                    if (enemyComp.variant.special === 'summon_and_warp') {
+                        EventBus.emit('boss:action', { type: 'summon', bossId: entityId });
+                        return;
+                    }
                 }
             }
 
+            // C. VOID DEVOURER (Void Trail)
+            if (enemyComp.variant && enemyComp.variant.special === 'void_trail') {
+                // Leave void tile at current position before moving
+                EventBus.emit('boss:action', { type: 'void_trail', x: enemyPos.gridX, y: enemyPos.gridY });
+            }
+
             // 2. Attack or Move
-            // Rango de ataque: 1 (Adyacente ortogonal) o 1.5 (incluye diagonales)
-            // Para "Mover o Atacar", si está adyacente, ATACA.
-            if (dist <= 1.5) {
+            const weaponRange = 1.5;
+            let forceAttack = false;
+
+            // HYDRA AOE CHECK
+            if (enemyComp.variant && enemyComp.variant.special === 'aoe_attack' && dist <= 2.5) {
+                this._performAttack(entityId, enemyComp, combatComp, 'aoe');
+                return;
+            }
+
+            if (dist <= weaponRange) {
                 // === ATTACK ===
-                if (combatComp) {
-                    const dmg = combatComp.attackDamage;
-                    console.log(`💥 Enemy ${entityId} Attacking Player!`);
-
-                    enemyComp.setAnimation('attack');
-
-                    // Visual Flash
-                    combatComp.flashTimer = 0.2;
-
-                    EventBus.emit('player:damage', {
-                        amount: dmg,
-                        source: entityId,
-                        type: 'enemy_attack'
-                    });
-                }
+                this._performAttack(entityId, enemyComp, combatComp, 'normal');
             } else {
                 // === MOVE ===
                 // Simple AI: Move towards player
@@ -162,12 +163,53 @@ export default class EnemySystem extends System {
                 // Avoid standing on Player (should be caught by Attack check above, but safe check)
                 if (nextX === playerPos.gridX && nextY === playerPos.gridY) return;
 
-                // Check collision with other enemies? (Simple: ignore for now, allow stacking or check)
+                // JUGGERNAUT WALL BREAK
+                if (enemyComp.variant && enemyComp.variant.special === 'wall_break') {
+                    EventBus.emit('enemy:attempt_move', {
+                        entityId, x: nextX, y: nextY,
+                        canBreakWalls: true
+                    });
+                    // Assume handled or allow standard move try below
+                }
+
+                // Check collisions or walls done by moveEnemy logic implicitly/explicitly? 
+                // moveEnemy is visual, assumes valid. We should check emptiness here but keeping simple for MVP logic.
 
                 if (nextX !== enemyPos.gridX || nextY !== enemyPos.gridY) {
                     this.moveEnemy(entityId, enemyPos, enemyComp, nextX, nextY);
                 }
             }
+        });
+    }
+
+    _performAttack(entityId, enemyComp, combatComp, type) {
+        if (!combatComp) return;
+        const dmg = combatComp.attackDamage;
+        console.log(`💥 Enemy ${entityId} Attacking Player! (${type})`);
+
+        enemyComp.setAnimation('attack');
+        combatComp.flashTimer = 0.2;
+
+        let finalDmg = dmg;
+        let attackType = 'enemy_attack';
+
+        // LIFE STEAL
+        if (enemyComp.variant && enemyComp.variant.special === 'life_steal') {
+            const heal = Math.floor(dmg * 0.5);
+            combatComp.heal(heal);
+            VisualEffects.showToast(`+${heal} HP`, 'success');
+        }
+
+        // AOE
+        if (type === 'aoe') {
+            finalDmg = Math.ceil(dmg * 0.7);
+            attackType = 'hydra_breath';
+        }
+
+        EventBus.emit('player:damage', {
+            amount: finalDmg,
+            source: entityId,
+            type: attackType
         });
     }
 

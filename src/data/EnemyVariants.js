@@ -213,6 +213,7 @@ export const ENEMY_TYPES = {
             eye: { r: 0, g: 255, b: 0 }            // Green Glitch
         },
         shape: 'glitch',
+        size: 20, // BOSS SIZE
 
         numberCount: { min: 8, max: 10 },
         numberRange: { min: -20, max: 30 },
@@ -224,6 +225,115 @@ export const ENEMY_TYPES = {
 
         animationSpeed: 0.08,
         isBoss: true
+    },
+
+    // === STANDARD ENEMIES (16x16) ===
+
+    VAMPIRE: {
+        id: 'VAMPIRE',
+        name: 'Vampiro',
+        description: 'Drena vida del jugador al atacar.',
+        palette: { primary: { r: 80, g: 0, b: 80 }, secondary: { r: 20, g: 0, b: 20 }, highlight: { r: 200, g: 0, b: 0 }, eye: { r: 255, g: 255, b: 0 } },
+        shape: 'winged',
+        size: 16,
+        numberCount: { min: 3, max: 4 }, numberRange: { min: 1, max: 12 }, moveFrequency: 1,
+        speed: 1.0, aggroRange: 6, special: 'life_steal', animationSpeed: 0.15
+    },
+    SHIELD: {
+        id: 'SHIELD',
+        name: 'Acorazado',
+        description: 'Tanque blindado. Muy resistente.',
+        palette: { primary: { r: 50, g: 80, b: 50 }, secondary: { r: 30, g: 50, b: 30 }, highlight: { r: 100, g: 150, b: 100 }, eye: { r: 200, g: 200, b: 0 } },
+        shape: 'shell',
+        size: 16,
+        numberCount: { min: 6, max: 8 }, numberRange: { min: 10, max: 30 }, moveFrequency: 3,
+        speed: 0.5, aggroRange: 5, special: null, animationSpeed: 0.2
+    },
+    WISP: {
+        id: 'WISP',
+        name: 'Fuego Fatuo',
+        description: 'Errático. Se puede teletransportar.',
+        palette: { primary: { r: 0, g: 200, b: 255 }, secondary: { r: 0, g: 100, b: 200 }, highlight: { r: 200, g: 255, b: 255 }, eye: { r: 255, g: 255, b: 255 } },
+        shape: 'wispy',
+        size: 16,
+        numberCount: { min: 1, max: 3 }, numberRange: { min: -5, max: 5 }, moveFrequency: 1,
+        speed: 1.5, aggroRange: 4, special: 'blink', animationSpeed: 0.1
+    },
+    SNIPER: {
+        id: 'SNIPER',
+        name: 'Ojo Preciso',
+        description: 'Ataca desde muy lejos. Frágil.',
+        palette: { primary: { r: 200, g: 50, b: 50 }, secondary: { r: 100, g: 20, b: 20 }, highlight: { r: 255, g: 100, b: 100 }, eye: { r: 0, g: 255, b: 255 } },
+        shape: 'eye',
+        size: 16,
+        numberCount: { min: 2, max: 2 }, numberRange: { min: 1, max: 5 }, moveFrequency: 2,
+        speed: 0.8, aggroRange: 9, special: 'long_shot', animationSpeed: 0.25
+    },
+
+    // === BOSSES (20x20) ===
+
+    JUGGERNAUT: {
+        id: 'JUGGERNAUT',
+        name: 'El Juggernaut',
+        description: 'BOSS - Imparable. Destruye paredes.',
+        palette: { primary: { r: 150, g: 150, b: 160 }, secondary: { r: 80, g: 80, b: 90 }, highlight: { r: 200, g: 200, b: 210 }, eye: { r: 255, g: 50, b: 0 } },
+        shape: 'blocky',
+        size: 20,
+        numberCount: { min: 10, max: 12 }, numberRange: { min: -30, max: 50 }, moveFrequency: 3,
+        speed: 0.3, aggroRange: 8, special: 'wall_break', animationSpeed: 0.3, isBoss: true
+    },
+    NECROMANCER: {
+        id: 'NECROMANCER',
+        name: 'Nigromante',
+        description: 'BOSS - Levanta a los muertos.',
+        palette: { primary: { r: 60, g: 0, b: 60 }, secondary: { r: 20, g: 0, b: 20 }, highlight: { r: 150, g: 0, b: 150 }, eye: { r: 0, g: 255, b: 100 } },
+        shape: 'pointed', // Reusing pointed for sinister look
+        size: 20,
+        numberCount: { min: 5, max: 6 }, numberRange: { min: 1, max: 15 }, moveFrequency: 2,
+        speed: 0.5, aggroRange: 10, special: 'summon_skeleton', animationSpeed: 0.15, isBoss: true
+    },
+    TIME_KEEPER: {
+        id: 'TIME_KEEPER',
+        name: 'Cronos',
+        description: 'BOSS - Actúa dos veces por turno.',
+        palette: { primary: { r: 200, g: 180, b: 50 }, secondary: { r: 100, g: 90, b: 20 }, highlight: { r: 255, g: 255, b: 150 }, eye: { r: 0, g: 150, b: 255 } },
+        shape: 'hourglass',
+        size: 20,
+        numberCount: { min: 8, max: 8 }, numberRange: { min: -10, max: 20 }, moveFrequency: 1,
+        speed: 0.7, aggroRange: 15, special: 'double_action', animationSpeed: 0.1, isBoss: true
+    },
+
+    // === INTERDIMENSIONAL BEASTS (24x24) ===
+
+    VOID_DEVOURER: {
+        id: 'VOID_DEVOURER',
+        name: 'Devorador de Vacío',
+        description: 'BESTIA - Deja rastro de muerte.',
+        palette: { primary: { r: 20, g: 20, b: 40 }, secondary: { r: 0, g: 0, b: 10 }, highlight: { r: 100, g: 0, b: 255 }, eye: { r: 255, g: 255, b: 255 } },
+        shape: 'void',
+        size: 24,
+        numberCount: { min: 15, max: 20 }, numberRange: { min: -99, max: 99 }, moveFrequency: 2,
+        speed: 0.4, aggroRange: 20, special: 'void_trail', animationSpeed: 0.05, isBoss: true
+    },
+    CHAOS_HYDRA: {
+        id: 'CHAOS_HYDRA',
+        name: 'Hidra del Caos',
+        description: 'BESTIA - Ataque de área múltiple.',
+        palette: { primary: { r: 0, g: 150, b: 50 }, secondary: { r: 0, g: 80, b: 20 }, highlight: { r: 200, g: 255, b: 0 }, eye: { r: 255, g: 0, b: 0 } },
+        shape: 'hydra',
+        size: 24,
+        numberCount: { min: 12, max: 15 }, numberRange: { min: 1, max: 50 }, moveFrequency: 2,
+        speed: 0.4, aggroRange: 12, special: 'aoe_attack', animationSpeed: 0.12, isBoss: true
+    },
+    QUANTUM_SHIFTER: {
+        id: 'QUANTUM_SHIFTER',
+        name: 'Falla Cuántica',
+        description: 'BESTIA - Existe y no existe a la vez.',
+        palette: { primary: { r: 255, g: 0, b: 100 }, secondary: { r: 0, g: 255, b: 255 }, highlight: { r: 255, g: 255, b: 255 }, eye: { r: 0, g: 0, b: 0 } },
+        shape: 'glitch',
+        size: 24,
+        numberCount: { min: 8, max: 10 }, numberRange: { min: 0, max: 0 }, moveFrequency: 1, // Special numbers?
+        speed: 1.0, aggroRange: 100, special: 'quantum_state', animationSpeed: 0.02, isBoss: true
     }
 };
 
