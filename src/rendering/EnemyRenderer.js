@@ -1,3 +1,9 @@
+/**
+ * EnemyRenderer - Sistema de renderizado para enemigos
+ * 
+ * Renderiza sprites 16x16 con animaciones y efectos visuales.
+ * Soporta el nuevo sistema de variantes y estados.
+ */
 
 import System from '../ecs/System.js';
 import { ISO_CONFIG, toScreen } from '../rendering/IsoRenderer.js';
@@ -6,15 +12,18 @@ export default class EnemyRenderer extends System {
     constructor(entityManager, canvasManager, isoRenderSystem) {
         super(entityManager);
         this.requiredComponents = ['EnemyComponent', 'IsoPosition'];
-        this.priority = 100; // Render should be last
+        this.priority = 100;
 
         this.canvas = canvasManager.canvas;
         this.ctx = canvasManager.ctx;
-        this.isoRenderSystem = isoRenderSystem; // Store reference
+        this.isoRenderSystem = isoRenderSystem;
 
         // Configuración visual
-        this.pixelSize = 4; // Escala de píxeles para el sprite 16x16 (Giant size!)
-        this.tileSize = ISO_CONFIG.TILE_SIZE || 32; // Fallback or strict checking
+        this.pixelSize = 4; // Escala de píxeles (16 * 4 = 64px sprite)
+        this.tileSize = ISO_CONFIG.TILE_SIZE || 32;
+
+        // Debug mode
+        this.debug = false;
     }
 
     update(dt) {
@@ -23,166 +32,207 @@ export default class EnemyRenderer extends System {
         enemies.forEach(id => {
             const enemy = this.entityManager.getComponent(id, 'EnemyComponent');
 
-            // Update Spawn Animation
+            // === SPAWN ANIMATION ===
             if (enemy.scale < 1) {
                 enemy.spawnTimer += dt;
                 const progress = Math.min(enemy.spawnTimer / enemy.spawnDuration, 1);
-                // Elastic ease out
-                // const t = progress - 1;
-                // enemy.scale = Math.sin(t * Math.PI * 4.5) * t + 1;
-                // Simple ease out cubic
+                // Elastic ease out for bouncy effect
                 enemy.scale = 1 - Math.pow(1 - progress, 3);
             } else {
                 enemy.scale = 1;
             }
 
-            // Update Idle Animation
-            enemy.animationTimer += dt;
-            if (enemy.animationTimer >= enemy.animationSpeed) {
-                enemy.animationTimer = 0;
-                enemy.frame = (enemy.frame + 1) % enemy.totalFrames;
+            // === FLASH EFFECT (DAMAGE) ===
+            if (enemy.isFlashing) {
+                enemy.flashTimer -= dt;
+                if (enemy.flashTimer <= 0) {
+                    enemy.isFlashing = false;
+                }
             }
+
+            // === FRAME ANIMATION ===
+            enemy.updateAnimation(dt);
         });
     }
 
     render(canvas) {
-        // Z-Sorting logic (simplified, ideally should be global)
         const enemies = this.entityManager.query(...this.requiredComponents);
+
+        // Z-Sorting por profundidad isométrica
         enemies.sort((a, b) => {
             const posA = this.entityManager.getComponent(a, 'IsoPosition');
             const posB = this.entityManager.getComponent(b, 'IsoPosition');
             return (posA.gridX + posA.gridY) - (posB.gridX + posB.gridY);
         });
 
-        if (enemies.length === 0) {
-            // console.log("No enemies to render"); // Demasiado ruido si es cada frame, mejor solo una vez o controlado
-        }
-
         enemies.forEach(id => {
             const pos = this.entityManager.getComponent(id, 'IsoPosition');
             const enemy = this.entityManager.getComponent(id, 'EnemyComponent');
             const combat = this.entityManager.getComponent(id, 'CombatComponent');
 
-            // console.log(`Rendering Enemy ${id} at Grid(${pos.x}, ${pos.y})`);
             this.drawEnemy(pos, enemy);
 
+            // UI de combate (números sobre la cabeza)
             if (combat && combat.active && combat.headNumbers.length > 0) {
                 this.drawCombatUI(pos, combat, enemy.scale);
+            }
+
+            // Indicador de estado
+            if (enemy.isAwake && !combat?.active) {
+                this.drawStateIndicator(pos, enemy);
             }
         });
     }
 
     drawEnemy(pos, enemy) {
-        // Use shared projection to align with map
-        // Fix: Use isoRenderSystem.gridToScreen to match map coordinates exactly (avoiding double Origin offset)
         const coords = this.isoRenderSystem.gridToScreen(pos.gridX, pos.gridY, pos.gridZ || 0);
         const screenX = coords.x + this.isoRenderSystem.cameraX;
         const screenY = coords.y + this.isoRenderSystem.cameraY;
 
-        // Debug removed - Position should match now
+        const currentSprite = enemy.getCurrentSprite();
+        if (!currentSprite || currentSprite.length === 0) return;
 
-        const currentSprite = enemy.sprites[enemy.frame];
-
-        // Dibujar Matriz 16x16
-        // Centrar sprite: 16 * pixelSize / 2
+        // Dimensiones del sprite
         const spriteWidth = 16 * this.pixelSize;
         const spriteHeight = 16 * this.pixelSize;
 
-        // Aplicar escala de Spawn
+        // Aplicar escala de spawn
         const scaledWidth = spriteWidth * enemy.scale;
         const scaledHeight = spriteHeight * enemy.scale;
 
+        // Posición centrada, base fija
         const drawX = screenX - scaledWidth / 2;
-        // La base debe mantenerse fija, así que crecemos hacia arriba
-        // Base original Y = screenY + ISO_CONFIG.TILE_HEIGHT / 2
-        // Restamos la altura escalada para encontrar el top-left
         const baseScreenY = screenY + (ISO_CONFIG.TILE_HEIGHT / 2);
         const drawY = baseScreenY - scaledHeight;
 
-        // DEBUG: Draw background box to verify position
-        console.log(`[DEBUG] Enemy Draw @ Screen(${Math.floor(drawX)}, ${Math.floor(drawY)}) Size(${scaledWidth}x${scaledHeight}) Scale:${enemy.scale.toFixed(2)})`);
-
-        this.ctx.fillStyle = "rgba(255, 0, 0, 0.5)";
-        this.ctx.fillRect(drawX, drawY, scaledWidth, scaledHeight);
-
-        // Sombra simple (escala con el enemigo)
+        // === SOMBRA ===
         if (enemy.scale > 0.1) {
             this.ctx.fillStyle = `rgba(0,0,0,${0.3 * enemy.scale})`;
             this.ctx.beginPath();
-            this.ctx.ellipse(screenX, baseScreenY - scaledHeight * 0.1, scaledWidth / 2, scaledHeight / 4, 0, 0, Math.PI * 2);
+            this.ctx.ellipse(
+                screenX,
+                baseScreenY,
+                scaledWidth / 2.5,
+                scaledHeight / 6,
+                0, 0, Math.PI * 2
+            );
             this.ctx.fill();
         }
 
-        // Sprite
-        // Nota: Dibujar pixel a pixel escalado puede ser costoso o verse raro con scaling decimal.
-        // Mejor dibujamos offscreen o usamos transformaciones del contexto.
-
-        this.ctx.save();
-        this.ctx.translate(drawX + scaledWidth / 2, drawY + scaledHeight / 2);
-        this.ctx.scale(enemy.scale, enemy.scale);
-        this.ctx.translate(-(drawX + scaledWidth / 2), -(drawY + scaledHeight / 2));
-
-        // Dibujamos usando coordenadas originales de tamaño (scale=1 targets)
-        // porque ya aplicamos scale al context.
-        // Espera, el translate debe ser al pivot.
-
-        // Simplificación: Iterar pixeles y dibujar rects escalados manualmente puede romper la grilla.
-        // Mejor usar ctx.scale.
-
-        this.ctx.restore();
-
-        // Fallback simple: Redibujar rects con tamaño ajustado
-        // (Pixel art con scaling arbitrario puede verse mal, pero para spawn effect está bien)
-
+        // === SPRITE ===
         for (let r = 0; r < 16; r++) {
             for (let c = 0; c < 16; c++) {
-                const pixel = currentSprite[r][c];
+                const pixel = currentSprite[r]?.[c];
                 if (pixel) {
-                    this.ctx.fillStyle = `rgb(${pixel.r},${pixel.g},${pixel.b})`;
+                    // Efecto de flash (daño)
+                    if (enemy.isFlashing) {
+                        this.ctx.fillStyle = '#ffffff';
+                    } else {
+                        this.ctx.fillStyle = `rgb(${Math.floor(pixel.r)},${Math.floor(pixel.g)},${Math.floor(pixel.b)})`;
+                    }
+
                     this.ctx.fillRect(
                         drawX + c * this.pixelSize * enemy.scale,
                         drawY + r * this.pixelSize * enemy.scale,
-                        this.pixelSize * enemy.scale + 0.5, // +0.5 to prevent gap lines
+                        this.pixelSize * enemy.scale + 0.5,
                         this.pixelSize * enemy.scale + 0.5
                     );
                 }
             }
         }
+
+        // === DEBUG ===
+        if (this.debug) {
+            this.ctx.strokeStyle = 'rgba(255, 0, 0, 0.5)';
+            this.ctx.strokeRect(drawX, drawY, scaledWidth, scaledHeight);
+            this.ctx.fillStyle = '#fff';
+            this.ctx.font = '8px monospace';
+            this.ctx.fillText(`${enemy.variantId} F:${enemy.frame}`, drawX, drawY - 5);
+        }
     }
 
-    drawCombatUI(pos, combat, scale = 1) {
-        if (scale < 0.8) return; // Hide UI during spawn
-
-        const coords = toScreen(pos.x, pos.y);
+    drawStateIndicator(pos, enemy) {
+        const coords = this.isoRenderSystem.gridToScreen(pos.gridX, pos.gridY, pos.gridZ || 0);
         const screenX = coords.x + this.isoRenderSystem.cameraX;
         const screenY = coords.y + this.isoRenderSystem.cameraY;
 
-        // Dibujar columna de números subiendo desde la cabeza
-        const startY = screenY - 50 * scale;
-        const spacing = 15;
+        // Indicador de alerta (!) cuando está persiguiendo
+        if (enemy.state === 'CHASING') {
+            this.ctx.save();
+            this.ctx.font = 'bold 16px Arial';
+            this.ctx.textAlign = 'center';
+            this.ctx.fillStyle = '#ff4444';
+            this.ctx.fillText('!', screenX, screenY - 60);
+            this.ctx.restore();
+        }
+    }
 
-        // Fondo semi-transparente para legibilidad
-        const totalHeight = combat.headNumbers.length * spacing + 10;
-        const maxWidth = 30; // Aprox
+    drawCombatUI(pos, combat, scale = 1) {
+        if (scale < 0.8) return;
+
+        const coords = this.isoRenderSystem.gridToScreen(pos.gridX, pos.gridY, pos.gridZ || 0);
+        const screenX = coords.x + this.isoRenderSystem.cameraX;
+        const screenY = coords.y + this.isoRenderSystem.cameraY;
+
+        // Posición sobre el enemigo
+        const startY = screenY - 70 * scale;
+        const spacing = 18;
+
+        // Fondo
+        const totalHeight = combat.headNumbers.length * spacing + 12;
+        const maxWidth = 36;
 
         this.ctx.save();
-        this.ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-        this.ctx.roundRect(screenX - maxWidth / 2, startY - totalHeight, maxWidth, totalHeight, 5);
+
+        // Sombra del contenedor
+        this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        this.ctx.beginPath();
+        this.ctx.roundRect(
+            screenX - maxWidth / 2 + 2,
+            startY - totalHeight + 2,
+            maxWidth,
+            totalHeight,
+            6
+        );
         this.ctx.fill();
 
-        this.ctx.font = 'bold 12px monospace';
+        // Contenedor
+        this.ctx.fillStyle = 'rgba(40, 20, 60, 0.9)';
+        this.ctx.beginPath();
+        this.ctx.roundRect(
+            screenX - maxWidth / 2,
+            startY - totalHeight,
+            maxWidth,
+            totalHeight,
+            6
+        );
+        this.ctx.fill();
+
+        // Borde brillante
+        this.ctx.strokeStyle = 'rgba(255, 100, 150, 0.6)';
+        this.ctx.lineWidth = 1;
+        this.ctx.stroke();
+
+        // Números
+        this.ctx.font = 'bold 14px monospace';
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
 
         combat.headNumbers.forEach((num, index) => {
-            // Dibujar de abajo hacia arriba o arriba hacia abajo?
-            // "Columna sobre la cabeza" -> El primero (índice 0) debería estar más cerca de la cabeza?
-            // O como una pila? Stack (LIFO) visual.
-            // Dibujaremos index 0 abajo (más cerca del enemigo)
-            const y = startY - 10 - (index * spacing);
+            const y = startY - 8 - (index * spacing);
 
-            this.ctx.fillStyle = '#ffffff';
-            if (num < 0) this.ctx.fillStyle = '#ff8888'; // Negativos en rojo claro
+            // Glow effect
+            this.ctx.shadowColor = num < 0 ? '#ff4444' : '#44ff44';
+            this.ctx.shadowBlur = 4;
+
+            // Color basado en valor
+            if (num < 0) {
+                this.ctx.fillStyle = '#ff8888';
+            } else if (num > 10) {
+                this.ctx.fillStyle = '#ffdd44';
+            } else {
+                this.ctx.fillStyle = '#ffffff';
+            }
 
             this.ctx.fillText(num, screenX, y);
         });
