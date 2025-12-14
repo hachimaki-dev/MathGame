@@ -187,6 +187,44 @@ const SOUND_PRESETS = {
     },
 
     // ==========================================
+    // STOMP ATTACK SOUNDS
+    // ==========================================
+    stomp_impact: {
+        type: 'noise',
+        duration: 0.15,
+        volume: 0.6,
+        envelope: { attack: 0.001, decay: 0.05, sustain: 0.5, release: 0.08 },
+        filterFreq: 1500,
+        variation: 0.1
+    },
+    stomp_critical: {
+        frequency: 60,
+        type: 'sine',
+        duration: 0.4,
+        volume: 0.8,
+        envelope: { attack: 0.001, decay: 0.1, sustain: 0.6, release: 0.2 },
+        sweep: { endFreq: 30, curve: 'exponential' },
+        variation: 0.05
+    },
+    enemy_knockback: {
+        frequency: 200,
+        type: 'sawtooth',
+        duration: 0.25,
+        volume: 0.5,
+        envelope: { attack: 0.01, decay: 0.08, sustain: 0.5, release: 0.1 },
+        sweep: { endFreq: 80, curve: 'exponential' },
+        variation: 0.1
+    },
+    enemy_crash: {
+        type: 'noise',
+        duration: 0.2,
+        volume: 0.6,
+        envelope: { attack: 0.001, decay: 0.08, sustain: 0.4, release: 0.1 },
+        filterFreq: 2000,
+        variation: 0.15
+    },
+
+    // ==========================================
     // TIMER/WARNINGS
     // ==========================================
     timer_warning: {

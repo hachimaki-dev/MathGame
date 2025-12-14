@@ -5,6 +5,30 @@ export default class DungeonRenderer {
         this.isoRenderSystem = isoRenderSystem;
         this.testEngine = testEngine;
         this.selectionCandidates = new Set(); // Stores entityIds
+        this.enemyPositionCache = new Map(); // Cache for enemy positions per frame
+    }
+
+    /**
+     * Get a map of grid positions occupied by enemies
+     * Key format: "gridX,gridY"
+     */
+    getEnemyPositions() {
+        this.enemyPositionCache.clear();
+        const enemies = this.entityManager.query('EnemyComponent', 'IsoPosition');
+
+        for (const entityId of enemies) {
+            const pos = this.entityManager.getComponent(entityId, 'IsoPosition');
+            const enemy = this.entityManager.getComponent(entityId, 'EnemyComponent');
+            if (pos && enemy) {
+                const key = `${pos.gridX},${pos.gridY}`;
+                this.enemyPositionCache.set(key, {
+                    entityId,
+                    isAwake: enemy.isAwake,
+                    state: enemy.state || 'idle'
+                });
+            }
+        }
+        return this.enemyPositionCache;
     }
 
     setSelectionCandidates(candidates) {
@@ -36,6 +60,9 @@ export default class DungeonRenderer {
         const playerPos = playerManager.getPosition();
         const playerRange = playerManager.getRange();
 
+        // Get enemy positions for this frame
+        const enemyPositions = this.getEnemyPositions();
+
         // Render Walls (Dark)
         for (let y = 0; y < dungeonData.height; y++) {
             for (let x = 0; x < dungeonData.width; x++) {
@@ -66,6 +93,7 @@ export default class DungeonRenderer {
         });
 
         const overlays = [];
+        const dangerOverlays = []; // Enemy tile indicators
 
         for (const item of renderList) {
             const blockId = item.id;
@@ -87,7 +115,7 @@ export default class DungeonRenderer {
             let tileY = finalY;
             let color = '#3d1a5c';
             let numColor = '#888';
-            let isCandidate = this.selectionCandidates.has(blockId);
+            let isCandidate = this.selectionCandidates.has(Number(blockId));
             let isActive = Number(blockId) === this.activeCandidateId;
 
             if (isCandidate) {
@@ -116,6 +144,17 @@ export default class DungeonRenderer {
 
             this.drawIsoTile(ctx, finalX, tileY, color, true);
 
+            // Check if enemy is on this tile
+            const enemyKey = `${blockPos.gridX},${blockPos.gridY}`;
+            const enemyData = enemyPositions.get(enemyKey);
+            if (enemyData) {
+                dangerOverlays.push({
+                    x: finalX,
+                    y: tileY,
+                    isAwake: enemyData.isAwake
+                });
+            }
+
             // Text
             ctx.fillStyle = numColor;
             ctx.font = inRange ? 'bold 8px monospace' : '6px monospace';
@@ -123,9 +162,13 @@ export default class DungeonRenderer {
             ctx.fillText(numberBlock.number.toString(), finalX, tileY + 2);
         }
 
-        // Second Pass: Render Overlays (Always on top)
+        // Second Pass: Render Danger Borders for Enemy Tiles
+        for (const danger of dangerOverlays) {
+            this.drawDangerBorder(ctx, danger.x, danger.y, danger.isAwake);
+        }
+
+        // Third Pass: Render Selection Overlays (Always on top)
         if (overlays.length > 0) {
-            // console.log(`🎨 Rendering ${overlays.length} overlays`);
             for (const overlay of overlays) {
                 // Always draw ring for candidates
                 this.drawSelectionRing(ctx, overlay.x, overlay.y, overlay.isActive);
@@ -189,6 +232,59 @@ export default class DungeonRenderer {
         if (hasNumber) {
             ctx.strokeStyle = 'rgba(155,77,202,0.4)';
             ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+    }
+
+    /**
+     * Draw a pulsing red danger border for tiles with enemies
+     * @param {CanvasRenderingContext2D} ctx 
+     * @param {number} x - Screen X position
+     * @param {number} y - Screen Y position
+     * @param {boolean} isAwake - Whether the enemy is awake (more aggressive visual)
+     */
+    drawDangerBorder(ctx, x, y, isAwake) {
+        const gap = this.testEngine.getConfig('tileGap') || 2;
+        const halfW = 12 - gap + 1; // Slightly larger than tile
+        const halfH = 6 - (gap / 2) + 1;
+
+        // Pulsing effect - faster pulse when enemy is awake
+        const pulseSpeed = isAwake ? 100 : 300;
+        const pulse = Math.abs(Math.sin(Date.now() / pulseSpeed));
+
+        // Color intensity based on awake state
+        const baseAlpha = isAwake ? 0.6 : 0.3;
+        const alpha = baseAlpha + pulse * (isAwake ? 0.4 : 0.2);
+
+        // Red for awake, darker red/orange for sleeping
+        const r = isAwake ? 255 : 200;
+        const g = isAwake ? 50 : 80;
+        const b = isAwake ? 50 : 50;
+
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        ctx.lineWidth = isAwake ? 3 : 2;
+
+        // Draw diamond border (isometric tile shape)
+        ctx.beginPath();
+        ctx.moveTo(x, y - halfH);
+        ctx.lineTo(x + halfW, y);
+        ctx.lineTo(x, y + halfH);
+        ctx.lineTo(x - halfW, y);
+        ctx.closePath();
+        ctx.stroke();
+
+        // Add inner glow effect for awake enemies
+        if (isAwake) {
+            ctx.strokeStyle = `rgba(255, 100, 100, ${pulse * 0.3})`;
+            ctx.lineWidth = 1;
+            const innerW = halfW - 2;
+            const innerH = halfH - 1;
+            ctx.beginPath();
+            ctx.moveTo(x, y - innerH);
+            ctx.lineTo(x + innerW, y);
+            ctx.lineTo(x, y + innerH);
+            ctx.lineTo(x - innerW, y);
+            ctx.closePath();
             ctx.stroke();
         }
     }

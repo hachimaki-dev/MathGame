@@ -58,8 +58,6 @@ class BlockSelectSystem extends System {
             this.selectedBlock = candidates[0];
         }
 
-        // Highlight candidates (simple flag for now, renderer handles visuals if updated)
-        // Ideally we emit an event so other systems can show effects
         EventBus.emit('selection:started', {
             candidates: candidates,
             initialSelection: this.selectedBlock ? this.selectedBlock.entityId : null
@@ -93,14 +91,12 @@ class BlockSelectSystem extends System {
     }
 
     bindEvents() {
-        const canvasEl = document.getElementById('game-container'); // Keep for mouse clicks
-        if (!canvasEl) return;
+        const canvasEl = document.getElementById('game-container') || document.body;
 
         // Click (Mouse & Touch Tap)
         canvasEl.addEventListener('click', (e) => this.handleClick(e));
 
         // --- GLOBAL GESTURES (Mouse & Touch) ---
-
         const onInputStart = (x, y) => {
             this.touchStartX = x;
             this.touchStartY = y;
@@ -142,27 +138,16 @@ class BlockSelectSystem extends System {
     }
 
     handleSwipe(endX, endY) {
-        // Delta from start
         const dx = endX - this.touchStartX;
         const dy = endY - this.touchStartY;
-
-        // Min swipe distance
         const minSwipe = 40;
 
-        // Only trigger if significant movement
         if (Math.abs(dx) > minSwipe || Math.abs(dy) > minSwipe) {
-
             if (Math.abs(dx) > Math.abs(dy)) {
-                // Horizontal Swipe - Cycle Selection
-                if (dx > 0) {
-                    this.cycleSelection(-1); // Right -> Prev
-                } else {
-                    this.cycleSelection(1);  // Left -> Next
-                }
+                if (dx > 0) this.cycleSelection(-1);
+                else this.cycleSelection(1);
             } else {
-                // Vertical Swipe
                 if (dy < 0) {
-                    // Swipe UP -> CONFIRM
                     console.log('👆 Swipe UP Detected - Confirming');
                     this.confirmCurrentSelection();
                 }
@@ -190,137 +175,98 @@ class BlockSelectSystem extends System {
     }
 
     findClickedBlock(screenX, screenY) {
-        // If in selection mode, use ONLY candidates
-        const entitiesToCheck = this.isSelectionMode
-            ? this.selectionCandidates.map(c => c.entityId)
-            : this.getEntities();
-
-        // If NOT in selection mode, we verify range usually.
-        // If IN selection mode, candidates are already pre-validated by GameController.
+        // En V2 Mana Eater, también queremos detectar enemigos
+        // Así que 'findClickedBlock' puede ser un poco misnomer, pero buscaremos entidades clickeables cercanas.
 
         const playerPos = this.getComponent(this.playerId, 'IsoPosition');
-        const playerRange = this.getComponent(this.playerId, 'Range');
-
         if (!playerPos) return;
 
-        let closestBlock = null;
+        let closestEntity = null;
         let closestDist = Infinity;
+        let type = null; // 'block' or 'enemy'
 
-        // Iterate over entities (or candidates)
-        for (const entityId of entitiesToCheck) {
-            const blockPos = this.getComponent(entityId, 'IsoPosition');
-            const numberBlock = this.getComponent(entityId, 'NumberBlock');
-
-            if (!blockPos || !numberBlock) continue;
-
-            // In normal mode, verify range. In selection mode, assume valid.
-            if (!this.isSelectionMode && playerRange) {
-                if (!playerRange.isInRange(
-                    playerPos.gridX, playerPos.gridY, playerPos.gridZ,
-                    blockPos.gridX, blockPos.gridY, blockPos.gridZ
-                )) continue;
-            }
-
-            // Calculate screen pos
-            const blockScreen = this.isoRenderSystem.gridToScreen(
-                blockPos.gridX, blockPos.gridY, blockPos.gridZ
-            );
-            const finalX = blockScreen.x + this.isoRenderSystem.cameraX;
-            const finalY = blockScreen.y + this.isoRenderSystem.cameraY;
-
-            const dx = screenX - finalX;
-            const dy = screenY - finalY;
-            // Adjust hit area for selection mode (account for arrow height roughly?)
-            const hitY = this.isSelectionMode ? dy + 15 : dy;
-            const dist = Math.sqrt(dx * dx + hitY * hitY);
-
-            const hitRadius = this.isSelectionMode ? 30 : 14;
-
-            if (dist < hitRadius && dist < closestDist) { // larger hit area
-                closestDist = dist;
-                closestBlock = { entityId, numberBlock, blockPos };
+        // 1. Check Enemies
+        const enemies = this.entityManager.query('EnemyComponent', 'IsoPosition');
+        for (const entityId of enemies) {
+            const pos = this.getComponent(entityId, 'IsoPosition');
+            const hit = this.checkHit(screenX, screenY, pos, 20); // Bigger hit area for enemies
+            if (hit.isHit && hit.dist < closestDist) {
+                closestDist = hit.dist;
+                closestEntity = { entityId, pos };
+                type = 'enemy';
             }
         }
 
-        if (closestBlock) {
-            if (this.isSelectionMode) {
-                this.handleSelection(closestBlock);
-            } else {
-                // Determine logic for normal click? 
-                // Currently normal click does "selectBlock" which tries to solve math.
-                // But the user asked for teleport choice AFTER solving.
-                // So maybe normal clicks are just for movement?
-                // The original code used clicks to SOLVE equations directly by clicking tiles?
-                // "Si el número coincide con el resultado, el jugador se teletransporta"
-                this.selectBlock(closestBlock);
+        // 2. Check Blocks (only if no enemy on top, or prioritizing closest)
+        const blocks = this.entityManager.query('NumberBlock', 'IsoPosition');
+        for (const entityId of blocks) {
+            const pos = this.getComponent(entityId, 'IsoPosition');
+            const hit = this.checkHit(screenX, screenY, pos, 14);
+            if (hit.isHit && hit.dist < closestDist) {
+                closestDist = hit.dist;
+                closestEntity = { entityId, pos, numberBlock: this.getComponent(entityId, 'NumberBlock') };
+                type = 'block';
             }
         }
+
+        if (closestEntity) {
+            // DELEGATE TO GAME CONTROLLER
+            if (window.gameController) {
+                if (type === 'enemy') {
+                    window.gameController.handleInput(null, null, {
+                        isEnemy: true,
+                        enemyId: closestEntity.entityId
+                    });
+                } else {
+                    // It's a block
+                    window.gameController.handleInput(
+                        closestEntity.numberBlock.number,
+                        { // Mock Element-like object for position data
+                            dataset: {
+                                x: closestEntity.pos.gridX,
+                                y: closestEntity.pos.gridY
+                            }
+                        },
+                        {}
+                    );
+                }
+            }
+        }
+    }
+
+    checkHit(screenX, screenY, pos, radius) {
+        const blockScreen = this.isoRenderSystem.gridToScreen(
+            pos.gridX, pos.gridY, pos.gridZ || 0
+        );
+        const finalX = blockScreen.x + this.isoRenderSystem.cameraX;
+        const finalY = blockScreen.y + this.isoRenderSystem.cameraY;
+
+        // Adjust for tile center/height
+        const centerY = finalY + (ISO_CONFIG.TILE_HEIGHT / 2);
+
+        const dx = screenX - finalX;
+        const dy = screenY - centerY;
+
+        // Simple circle check
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        return { isHit: dist < radius, dist };
     }
 
     handleSelection(block) {
-        // Switch Active Selection instead of confirming
         this.selectedBlock = block;
-
-        // Update index to match manual selection
         const index = this.selectionCandidates.findIndex(c => c.entityId === block.entityId);
-        if (index !== -1) {
-            this.selectedIndex = index;
-        }
-
+        if (index !== -1) this.selectedIndex = index;
         console.log('🎯 Switched selection to:', block.blockPos);
-
-        // Notify Renderer to update arrow
         EventBus.emit('selection:changed', { entityId: block.entityId });
     }
 
-    /**
-     * Confirms the currently selected block and executes callback
-     */
     confirmCurrentSelection() {
         if (this.isSelectionMode && this.selectedBlock && this.onSelectCallback) {
-            console.log('✅ Confirming selection:', this.selectedBlock.blockPos);
+            console.log('✅ Confirming Swipe Up Selection:', this.selectedBlock);
             this.onSelectCallback(this.selectedBlock);
             this.disableSelectionMode();
         }
-    }
-
-    selectBlock(block) {
-        const math = this.getComponent(this.mathEntityId, 'Math');
-        if (!math) return;
-
-        // Logic for "Clicking a tile to answer" (Legacy/Alternate input)
-        const selectedNumber = block.numberBlock.number;
-
-        if (selectedNumber === math.result) {
-            // Check if there are multiple options?
-            // If the user manually CLICKED a tile, they made a choice!
-            // So we should just teleport to THAT tile.
-
-            this.teleportTo(block.blockPos);
-            math.correctCount++;
-            math.generateNew();
-            EventBus.emit('math:correct', { answer: selectedNumber });
-        } else {
-            math.wrongCount++;
-            block.numberBlock.isWrong = true;
-            setTimeout(() => { block.numberBlock.isWrong = false; }, 300);
-            EventBus.emit('math:wrong', { answer: selectedNumber });
-        }
-    }
-
-    teleportTo(targetPos) {
-        const playerPos = this.getComponent(this.playerId, 'IsoPosition');
-        if (!playerPos) return;
-
-        playerPos.gridX = targetPos.gridX;
-        playerPos.gridY = targetPos.gridY;
-        playerPos.gridZ = targetPos.gridZ;
-
-        EventBus.emit('player:teleport', {
-            x: targetPos.gridX,
-            y: targetPos.gridY,
-            z: targetPos.gridZ
-        });
     }
 }
 

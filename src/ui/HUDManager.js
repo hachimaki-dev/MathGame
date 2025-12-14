@@ -4,18 +4,17 @@ import SoundManager from '../audio/SoundManager.js';
 /* global gsap */
 
 export default class HUDManager {
-    constructor(entityManager, mathGameLogic, dialController) {
+    constructor(entityManager, mathGameLogic, dialController, playerManager) {
         this.entityManager = entityManager;
         this.mathGameLogic = mathGameLogic;
         this.dialController = dialController;
+        this.playerManager = playerManager;
+
         this.equationCardsUI = new EquationCardsUI('equations-container');
         this.lastTimerWarningThreshold = 30;
     }
 
     create() {
-        // ... (HTML injection basically)
-        // Since we are refactoring, we assume the HTML might need to be created if not exists.
-        // The original code injects HTML. We should do the same.
         const container = document.getElementById('game-container');
 
         const hud = document.createElement('div');
@@ -28,13 +27,21 @@ export default class HUDManager {
                     <span class="label">PUNTOS</span>
                     <span id="score" class="value">0</span>
                 </div>
+                
+                <div class="charge-container" style="display: flex; flex-direction: column; align-items: center; background: rgba(0,0,0,0.5); padding: 5px 15px; border-radius: 8px; border: 1px solid var(--neon-lime);">
+                    <span class="label" style="font-size: 10px; color: var(--neon-cyan); letter-spacing: 1px;">CARGA (DAÑO)</span>
+                    <span id="player-charge" class="value" style="font-size: 24px; font-weight: bold; color: #fff;">0</span>
+                </div>
+
                 <div class="timer-container">
                     <div class="timer-bar">
                         <div id="timer-fill"></div>
                     </div>
                 </div>
             </div>
+            
             <div class="bounty-track" id="equations-container"></div>
+            
             <div class="combo-display" id="combo-display">
                 <span id="combo-text">COMBO</span>
                 <span id="combo-count">0</span>
@@ -54,8 +61,6 @@ export default class HUDManager {
         const dialContainer = document.createElement('div');
         dialContainer.id = 'radial-dial';
         dialContainer.className = 'radial-dial hidden';
-        // ... Dial HTML logic from main.js ...
-        // We can reconstruct it here or keep it simple.
         this._injectDialHTML(dialContainer);
         hud.appendChild(dialContainer);
 
@@ -63,13 +68,10 @@ export default class HUDManager {
     }
 
     _injectDialHTML(dialContainer) {
-        // Inner Ring: -1 to -9 (9 items)
         const innerConfig = [];
         for (let i = 1; i <= 9; i++) {
-            innerConfig.push({ n: -i, ang: (i - 1) * 40 }); // 360 / 9 = 40 deg
+            innerConfig.push({ n: -i, ang: (i - 1) * 40 });
         }
-
-        // Outer Ring: 1 to 9 (9 items)
         const outerConfig = [];
         for (let i = 1; i <= 9; i++) {
             outerConfig.push({ n: i, ang: (i - 1) * 40 });
@@ -85,24 +87,19 @@ export default class HUDManager {
         const innerHtml = innerConfig.map(item =>
             `<div class="dial-number dial-inner" style="--angle:${item.ang}deg; --radius:${innerRadius}px" data-value="${item.n}" data-ring="inner">${item.n}</div>`
         ).join('');
-
-        // Center: 0
         const centerHtml = `<div class="dial-number dial-center-number" style="--angle:0deg; --radius:0px" data-value="0" data-ring="center">0</div>`;
 
         dialContainer.innerHTML = `
             <div class="dial-track dial-track-outer"></div>
             <div class="dial-track dial-track-inner"></div>
             <div class="dial-numbers">
-                ${outerHtml}
-                ${innerHtml}
-                ${centerHtml}
+                ${outerHtml} ${innerHtml} ${centerHtml}
             </div>
             <svg class="dial-svg-overlay">
                  <line id="dial-connector" x1="150" y1="150" x2="150" y2="150" stroke="var(--neon-lime)" stroke-width="2" />
             </svg>
         `;
     }
-
 
     update() {
         const math = this.mathGameLogic.getMathComponent();
@@ -114,6 +111,23 @@ export default class HUDManager {
         // Score
         const scoreEl = document.getElementById('score');
         if (scoreEl) scoreEl.textContent = math.score;
+
+        // CHARGE DISPLAY
+        if (this.playerManager) {
+            const chargeEl = document.getElementById('player-charge');
+            const currentCharge = this.playerManager.accumulatedCharge || 0;
+            if (chargeEl) {
+                if (chargeEl.textContent != currentCharge) {
+                    chargeEl.textContent = currentCharge;
+                    gsap.fromTo(chargeEl, { scale: 1.5 }, { scale: 1, duration: 0.2 });
+
+                    // Color change depending on charge power
+                    if (currentCharge > 15) chargeEl.style.color = '#ff0055'; // Lethal
+                    else if (currentCharge > 0) chargeEl.style.color = '#00ffcc'; // Charging
+                    else chargeEl.style.color = '#fff';
+                }
+            }
+        }
 
         // Combo
         this._updateCombo(math);
@@ -128,7 +142,10 @@ export default class HUDManager {
 
         // Equation Cards
         this.equationCardsUI.render(math, (e, idx, card) => {
-            if (this.dialController) this.dialController.start(e, idx, card);
+            if (this.dialController) {
+                console.log("Opening Dial for card", idx);
+                this.dialController.start(e, idx, card);
+            }
         });
     }
 
@@ -148,17 +165,6 @@ export default class HUDManager {
                 timerFill.style.boxShadow = '0 0 10px var(--neon-lime)';
                 timerFill.style.background = 'var(--neon-lime)';
             }
-
-            // Warnings
-            const currentTime = Math.ceil(math.timeRemaining);
-            if (currentTime <= 10 && currentTime < this.lastTimerWarningThreshold) {
-                if (currentTime <= 5) SoundManager.play('timer_critical');
-                else SoundManager.play('timer_warning');
-                this.lastTimerWarningThreshold = currentTime;
-            }
-            if (math.timeRemaining >= math.timeLimit - 1) {
-                this.lastTimerWarningThreshold = 30;
-            }
         }
     }
 
@@ -176,10 +182,8 @@ export default class HUDManager {
                     { scale: 1.5, color: '#fff' },
                     { scale: 1, color: math.multiplier > 1 ? 'var(--neon-pink)' : 'var(--neon-lime)', duration: 0.3, ease: 'back.out(2)' }
                 );
-                const comboBg = document.getElementById('combo-bg');
-                if (comboBg) comboBg.style.opacity = Math.min(math.multiplier * 0.2, 0.8);
             }
-            comboText.textContent = math.multiplier > 1 ? `COMBO x${math.multiplier}` : "COMBO";
+            if (comboText) comboText.textContent = math.multiplier > 1 ? `COMBO x${math.multiplier}` : "COMBO";
         } else if (comboDisplay) {
             comboDisplay.classList.remove('active');
             comboCount.textContent = 0;

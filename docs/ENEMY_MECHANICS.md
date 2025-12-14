@@ -158,14 +158,17 @@ Para derrotarlo, el jugador debe resolver ecuaciones cuyo resultado sea uno de e
 
 ## 🔧 Próximos Pasos de Implementación
 
-1. [ ] Actualizar EnemyComponent con nueva estructura de frames
-2. [ ] Crear EnemyVariants.js con definiciones de tipos
-3. [ ] Implementar AI mejorada en EnemySystem
-4. [ ] Agregar estados visuales en EnemyRenderer
+1. [x] Actualizar EnemyComponent con nueva estructura de frames
+2. [x] Crear EnemyVariants.js con definiciones de tipos
+3. [x] Implementar AI mejorada en EnemySystem (movimiento interpolado)
+4. [x] Agregar estados visuales en EnemyRenderer (squash/stretch, indicadores)
 5. [ ] Sistema de spawn por zonas en DungeonManager
 6. [ ] Balancear números y dificultad
+7. [x] Fix de escala visual (pixelSize: 4 → 2)
+8. [x] Fix de anclaje (feet-grounded)
+9. [x] Indicador de movimientos restantes
 
 ---
 
 *Documento creado: 2025-12-14*
-*Versión: 1.0*
+*Versión: 1.1 - Actualizado con fixes de Sprint 1*

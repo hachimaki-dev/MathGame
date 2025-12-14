@@ -25,6 +25,9 @@ export default class PlayerManager {
         this.entityManager = entityManager;
         this.testEngine = testEngine;
         this.playerId = null;
+
+        // === MANA EATER STATE ===
+        this.accumulatedCharge = 0;
     }
 
     createPlayer(startPos) {
@@ -37,8 +40,24 @@ export default class PlayerManager {
             this.testEngine.getConfig('rangePattern')
         ));
 
+        // Reset Charge
+        this.accumulatedCharge = 0;
+
         console.log('🎭 Player created at:', startPos.x, startPos.y);
         return this.playerId;
+    }
+
+    // === MANA ACTIONS ===
+    addCharge(amount) {
+        this.accumulatedCharge += amount;
+        console.log(`⚡ Charge: ${this.accumulatedCharge}`);
+        // TODO: Emit event for UI
+    }
+
+    resetCharge() {
+        const amount = this.accumulatedCharge;
+        this.accumulatedCharge = 0;
+        return amount;
     }
 
     getPlayerId() {

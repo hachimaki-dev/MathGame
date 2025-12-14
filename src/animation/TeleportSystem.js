@@ -18,12 +18,21 @@ export default class TeleportSystem {
         const playerPos = this.entityManager.getComponent(playerId, 'IsoPosition');
         if (!playerPos || this.state.isAnimating) return;
 
+        // Normalize target position format (accept both {x,y} and {gridX,gridY})
+        const tx = targetPos.gridX ?? targetPos.x;
+        const ty = targetPos.gridY ?? targetPos.y;
+
+        if (tx === undefined || ty === undefined) {
+            console.error('TeleportSystem: Invalid targetPos', targetPos);
+            return;
+        }
+
         // Start animation
         this.state.isAnimating = true;
         this.state.phase = 'charging';
         this.state.timer = 0;
         this.state.startPos = { x: playerPos.gridX, y: playerPos.gridY };
-        this.state.targetPos = { x: targetPos.gridX, y: targetPos.gridY };
+        this.state.targetPos = { x: tx, y: ty };
 
         // Generate particles
         this.state.particles = [];

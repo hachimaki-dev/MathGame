@@ -1,5 +1,6 @@
 import System from '../ecs/System.js';
 import EventBus from '../core/EventBus.js';
+import { ISO_CONFIG } from '../rendering/IsoRenderer.js';
 
 export default class EnemySystem extends System {
     constructor(entityManager) {
@@ -10,7 +11,7 @@ export default class EnemySystem extends System {
         this.playerEntity = null; // ID jugador
 
         // Lógica de turnos / eventos
-        EventBus.on('math:wrong', this.handleWrongAnswer.bind(this));
+        // EventBus.on('math:wrong', this.handleWrongAnswer.bind(this)); // Deprecated for Mana Eater
     }
 
     setPlayer(id) {
@@ -21,97 +22,152 @@ export default class EnemySystem extends System {
         if (!this.playerEntity) return;
 
         const entities = this.entityManager.query(...this.requiredComponents);
-        // Aquí podríamos animar el movimiento suave (interpolación) si quisiéramos
-        // De momento es movimiento por pasos (evento)
 
-        // Detección de combate continua
-        this.checkCombatState(entities);
+        // === ACTUALIZAR ANIMACIONES (Visual only) ===
+        entities.forEach(entityId => {
+            const enemy = this.entityManager.getComponent(entityId, 'EnemyComponent');
+            const pos = this.entityManager.getComponent(entityId, 'IsoPosition');
+
+            // Interpolación Visual
+            if (enemy.isMoving && enemy.targetGridX !== null) {
+                enemy.moveProgress += dt / enemy.moveDuration;
+                if (enemy.moveProgress >= 1) {
+                    pos.gridX = enemy.targetGridX;
+                    pos.gridY = enemy.targetGridY;
+                    pos.offsetX = 0;
+                    pos.offsetY = 0;
+                    enemy.targetGridX = null;
+                    enemy.targetGridY = null;
+                    enemy.isMoving = false;
+                    enemy.moveProgress = 0;
+                    enemy.visualSquash = 1.0;
+                    enemy.setAnimation('idle');
+                } else {
+                    const t = this.easeOutQuad(enemy.moveProgress);
+                    const dx = enemy.targetGridX - pos.gridX;
+                    const dy = enemy.targetGridY - pos.gridY;
+                    pos.offsetX = (dx - dy) * (ISO_CONFIG.TILE_WIDTH / 2) * t;
+                    pos.offsetY = (dx + dy) * (ISO_CONFIG.TILE_HEIGHT / 2) * t;
+                    enemy.visualSquash = 1.0 + (0.15 * Math.sin(enemy.moveProgress * Math.PI));
+                }
+            } else {
+                // Combat/Idle Anims
+                const combat = this.entityManager.getComponent(entityId, 'CombatComponent');
+                if (combat) combat.update(dt); // Just for flash/shake timers
+            }
+        });
     }
 
-    handleWrongAnswer() {
-        // Mover enemigos hacia el jugador
+    /**
+     * Easing function
+     */
+    easeOutQuad(t) {
+        return t * (2 - t);
+    }
+
+    // === TURN BASED LOGIC ===
+    // Called by GameController after Player Action (Move/Eat or Attack)
+    doTurn() {
         if (!this.playerEntity) return;
         const playerPos = this.entityManager.getComponent(this.playerEntity, 'IsoPosition');
         if (!playerPos) return;
+
+        // console.log("🔄 Enemy Turn Start");
 
         const enemies = this.entityManager.query(...this.requiredComponents);
 
         enemies.forEach(entityId => {
             const enemyPos = this.entityManager.getComponent(entityId, 'IsoPosition');
             const enemyComp = this.entityManager.getComponent(entityId, 'EnemyComponent');
-
-            // IA Simple: Perseguir en eje con mayor distancia
-            // Evitar colisiones entre enemigos sería ideal, pero MVP permite superposición o check simple
-
-            const dx = playerPos.gridX - enemyPos.gridX;
-            const dy = playerPos.gridY - enemyPos.gridY;
-
-            let nextX = enemyPos.gridX;
-            let nextY = enemyPos.gridY;
-
-            // Priorizar el eje más lejano
-            if (Math.abs(dx) > Math.abs(dy)) {
-                nextX += Math.sign(dx);
-            } else {
-                nextY += Math.sign(dy);
-            }
-
-            // TODO: Verificar si la casilla destino es válida (no es pared, no es otro enemigo)
-            // Por ahora asumimos movimiento libre en el grid
-            enemyPos.gridX = nextX;
-            enemyPos.gridY = nextY;
-
-            // Actualizar facing
-            if (nextX > enemyPos.gridX) enemyComp.facing = 'RIGHT'; // Isometric Right (down-right screen)
-            if (nextX < enemyPos.gridX) enemyComp.facing = 'LEFT';
-            if (nextY > enemyPos.gridY) enemyComp.facing = 'DOWN'; // Isometric Down (down-left screen) ?? 
-            // Nota: El sistema isómetrico de "Facing" depende de tu convención, ajustaremos visualmente luego.
-        });
-    }
-
-    checkCombatState(enemies) {
-        const playerPos = this.entityManager.getComponent(this.playerEntity, 'IsoPosition');
-        // Necesitamos saber hacia donde mira el jugador también
-        // Asumo que existe algún componente o estado en Player/Input que dice el 'lastFacing'
-        // Si no, tendremos que inferirlo o guardar 'lastMoveDirection'
-
-        // TODO: Implementar lógica "Frente a Frente" estricta
-        // Por ahora, distancia <= 1 activa combate simple
-
-        enemies.forEach(entityId => {
-            const enemyPos = this.entityManager.getComponent(entityId, 'IsoPosition');
             const combatComp = this.entityManager.getComponent(entityId, 'CombatComponent');
 
-            if (!combatComp) return;
+            if (!enemyComp.isAwake) {
+                // Check Aggro
+                const dist = Math.abs(playerPos.gridX - enemyPos.gridX) + Math.abs(playerPos.gridY - enemyPos.gridY);
+                if (dist <= enemyComp.aggroRange) {
+                    this.wakeUpEnemy(entityId, enemyComp);
+                }
+                return; // Sleep this turn
+            }
 
-            const dist = Math.abs(playerPos.gridX - enemyPos.gridX) + Math.abs(playerPos.gridY - enemyPos.gridY);
+            // === LOGICA DE TURNO ===
+            // 1. Check Range to Player
+            const dx = playerPos.gridX - enemyPos.gridX;
+            const dy = playerPos.gridY - enemyPos.gridY;
+            const dist = Math.abs(dx) + Math.abs(dy);
 
-            if (dist === 1) {
-                // Adyacente.
-                // TODO: Verificar encaramiento (Jugador mira enemigo, Enemigo mira jugador)
-                if (!combatComp.active) {
-                    combatComp.active = true;
-                    console.log(`[EnemySystem] Combat STARTED with Enemy ${entityId}`);
-                    EventBus.emit('combat:start', { enemyId: entityId });
+            // 2. Attack or Move
+            // Rango de ataque: 1 (Adyacente ortogonal) o 1.5 (incluye diagonales)
+            // Para "Mover o Atacar", si está adyacente, ATACA.
+            if (dist <= 1.5) {
+                // === ATTACK ===
+                if (combatComp) {
+                    const dmg = combatComp.attackDamage;
+                    console.log(`💥 Enemy ${entityId} Attacking Player!`);
+
+                    enemyComp.setAnimation('attack');
+
+                    // Visual Flash
+                    combatComp.flashTimer = 0.2;
+
+                    EventBus.emit('player:damage', {
+                        amount: dmg,
+                        source: entityId,
+                        type: 'enemy_attack'
+                    });
                 }
             } else {
-                if (combatComp.active) {
-                    combatComp.active = false;
-                    console.log(`[EnemySystem] Combat ENDED with Enemy ${entityId}`);
-                    EventBus.emit('combat:end', { enemyId: entityId });
+                // === MOVE ===
+                // Simple AI: Move towards player
+
+                // Do not move if already moving (visual safety)
+                if (enemyComp.isMoving) {
+                    // Assume visual lag, but logic continues.
+                }
+
+                let nextX = enemyPos.gridX;
+                let nextY = enemyPos.gridY;
+
+                // Simple pathfinding (Manhattan greedy)
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    nextX += Math.sign(dx);
+                } else if (Math.abs(dy) > 0) {
+                    nextY += Math.sign(dy);
+                }
+
+                // Avoid standing on Player (should be caught by Attack check above, but safe check)
+                if (nextX === playerPos.gridX && nextY === playerPos.gridY) return;
+
+                // Check collision with other enemies? (Simple: ignore for now, allow stacking or check)
+
+                if (nextX !== enemyPos.gridX || nextY !== enemyPos.gridY) {
+                    this.moveEnemy(entityId, enemyPos, enemyComp, nextX, nextY);
                 }
             }
         });
     }
 
-    getCombatTarget() {
-        if (!this.playerEntity) return null;
-        const enemies = this.entityManager.query(...this.requiredComponents);
-        // Retorna el primer enemigo con combate activo (asumiendo 1v1)
-        for (const id of enemies) {
-            const combat = this.entityManager.getComponent(id, 'CombatComponent');
-            if (combat && combat.active) return id;
-        }
-        return null;
+    moveEnemy(entityId, pos, enemy, x, y) {
+        enemy.targetGridX = x;
+        enemy.targetGridY = y;
+        enemy.moveProgress = 0;
+        enemy.isMoving = true;
+        enemy.visualSquash = 0.8;
+        enemy.setAnimation('walk');
+        enemy.moveDuration = 0.3; // Fast hop
+
+        // Update facing
+        if (x > pos.gridX) enemy.facing = 'RIGHT';
+        if (x < pos.gridX) enemy.facing = 'LEFT';
+        if (y > pos.gridY) enemy.facing = 'DOWN';
+        if (y < pos.gridY) enemy.facing = 'UP';
     }
+
+    wakeUpEnemy(entityId, enemyComp) {
+        enemyComp.wake();
+        EventBus.emit('enemy:wake', { enemyId: entityId });
+    }
+
+    // Deprecated helpers
+    getCombatTarget() { return null; }
 }

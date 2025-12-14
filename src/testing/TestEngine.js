@@ -22,8 +22,8 @@ class TestEngine {
         const savedConfig = JSON.parse(localStorage.getItem('math_game_config') || '{}');
 
         this.config = {
-            rangeRadius: 1,
-            rangePattern: RANGE_PATTERNS.DIAMOND,
+            rangeRadius: 3,
+            rangePattern: RANGE_PATTERNS.SQUARE,
             timeLimit: 30,
             tileGap: 3,
             handedness: 'right',
@@ -37,6 +37,11 @@ class TestEngine {
 
             ...savedConfig
         };
+
+        // Enforce minimum gameplay range (overriding old saves)
+        if (this.config.rangeRadius < 3) {
+            this.config.rangeRadius = 3;
+        }
 
         // UI Elements
         this.fabButton = null;

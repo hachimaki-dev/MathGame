@@ -14,6 +14,7 @@ import MathGameLogic from './MathGameLogic.js';
 import DifficultyManager from './DifficultyManager.js';
 import { MAP_TYPES } from './MapTypeConfig.js';
 import TeleportSystem from '../animation/TeleportSystem.js';
+import StompAttackSystem from '../animation/StompAttackSystem.js';
 import BlockSelectSystem from '../systems/BlockSelectSystem.js';
 import HUDManager from '../ui/HUDManager.js';
 import RadialDialController from '../ui/RadialDialController.js';
@@ -64,6 +65,7 @@ export default class GameController {
         this.playerManager = new PlayerManager(this.entityManager, this.testEngine);
         this.mathGameLogic = new MathGameLogic(this.entityManager);
         this.teleportSystem = new TeleportSystem(this.entityManager);
+        this.stompAttackSystem = new StompAttackSystem(this.entityManager);
         this.difficultyManager = new DifficultyManager();
         this.missionManager = new MissionManager(this.entityManager);
 
@@ -73,7 +75,7 @@ export default class GameController {
 
         // UI
         this.dialController = new RadialDialController(this.mathGameLogic);
-        this.hudManager = new HUDManager(this.entityManager, this.mathGameLogic, this.dialController);
+        this.hudManager = new HUDManager(this.entityManager, this.mathGameLogic, this.dialController, this.playerManager);
 
         // Renderers
         this.dungeonRenderer = new DungeonRenderer(this.entityManager, this.dungeonManager, this.isoRenderSystem, this.testEngine);
@@ -103,14 +105,7 @@ export default class GameController {
         }
         if (config.operators) {
             this.difficultyManager.setCustomOperators(config.operators);
-            // Also enable negative results if operators implies complexity? 
-            // Actually DifficultyManager.getCurrentConfig() merges operators into the tier config.
-            // But 'allowNegativeResults' is tier based. 
-            // If user selects 'sub' at level 1, they might want negatives?
-            // For now, respect tier's allowNegativeResults, but use custom operators.
         }
-
-
 
         // Map Generation
         const mapType = Object.values(MAP_TYPES).find(t => t.id === config.mapType) || MAP_TYPES.BASIC_CAVE;
@@ -127,13 +122,14 @@ export default class GameController {
 
         this.isoRenderSystem.setFollowTarget(playerId);
         this.enemySystem.setPlayer(playerId);
+        this.stompAttackSystem.setPlayer(playerId);
 
         // Init Math
         this.mathGameLogic.initialize((strategy) => {
             return MathGameLogic.getAvailableNumbersByStrategy(this.entityManager, this.playerManager.getPlayerId(), strategy);
         });
 
-        // Push initial difficulty to MathComponent (MUST be after initialize)
+        // Push initial difficulty to MathComponent
         const diffConfig = this.difficultyManager.getCurrentConfig();
         const mathComp = this.mathGameLogic.getMathComponent();
         if (mathComp) {
@@ -156,96 +152,50 @@ export default class GameController {
 
     async startEnemySpawnSequence() {
         console.log("🎬 Starting Enemy Spawn Sequence...");
-
-        // 1. Identify Spawn Candidates
         const dData = this.dungeonManager.getDungeonData();
         const startPos = dData.playerStart;
         const walkable = [];
 
-        // Find adjacent tiles for TEST ENEMY
-        const neighbors = [
-            { x: startPos.x + 1, y: startPos.y },
-            { x: startPos.x - 1, y: startPos.y },
-            { x: startPos.x, y: startPos.y + 1 },
-            { x: startPos.x, y: startPos.y - 1 }
-        ];
-
-        let testSpawnPos = null;
-        for (const n of neighbors) {
-            if (n.x >= 0 && n.x < dData.width && n.y >= 0 && n.y < dData.height) {
-                if (dData.map[n.y][n.x] === 1) { // Walkable
-                    // Use first valid neighbor
-                    testSpawnPos = n;
-                    break;
-                }
-            }
-        }
-
-        // Identify other spawn locations
+        // Collect all valid walkable positions
         for (let y = 0; y < dData.height; y++) {
             for (let x = 0; x < dData.width; x++) {
                 if (dData.map[y][x] === 1) {
+                    // Exclude player start position
                     if (x !== startPos.x || y !== startPos.y) {
-                        // Don't use test spawn pos for randoms
-                        if (!testSpawnPos || (x !== testSpawnPos.x || y !== testSpawnPos.y)) {
-                            walkable.push({ x, y });
-                        }
+                        walkable.push({ x, y });
                     }
                 }
             }
         }
 
         const enemiesToSpawn = [];
+        const spawnCount = 2; // Desired number of enemies
 
-        // FORCING TEST ENEMY
-        if (testSpawnPos) {
-            console.log("📍 FOUND TEST SPAWN POS:", testSpawnPos);
-            enemiesToSpawn.push(testSpawnPos);
-        } else {
-            console.warn("⚠️ COULD NOT FIND ADJACENT TILE FOR TEST ENEMY!");
-        }
-
-        // Add 1 random enemy too
-        if (walkable.length > 0) {
+        // Filter out positions too close to player (optional, but good for gameplay)
+        // Let's just pick random ones for now, maybe ensure they aren't unique.
+        for (let i = 0; i < spawnCount && walkable.length > 0; i++) {
             const idx = Math.floor(Math.random() * walkable.length);
             enemiesToSpawn.push(walkable[idx]);
+            // Remove to avoid duplicates
+            walkable.splice(idx, 1);
         }
 
         const playerId = this.playerManager.getPlayerId();
-
-        // Wait a bit before starting
         await this._wait(500);
-
         for (const pos of enemiesToSpawn) {
-            // Create a target for camera
             const camTargetId = this._createCameraTarget(pos.x, pos.y);
-            this.isoRenderSystem.setFollowTarget(camTargetId, false); // Smooth pan
-
-            // Wait for camera to pan (approx 800ms)
+            this.isoRenderSystem.setFollowTarget(camTargetId, false);
             await this._wait(800);
-
-            // Spawn Enemy
-            const id = this.enemyFactory.createEnemy(pos.x, pos.y, 1);
-            console.log(`✨ Spawned Enemy at (${pos.x}, ${pos.y}) -> ID: ${id}`);
-
-            // Wait for spawn animation
+            this.enemyFactory.createEnemy(pos.x, pos.y, 1);
             await this._wait(600);
-
-            // Cleanup Target
             this.entityManager.destroyEntity(camTargetId);
         }
-
-        // 4. Return Camera to Player
-        this.isoRenderSystem.setFollowTarget(playerId, false); // Smooth pan back to player
+        this.isoRenderSystem.setFollowTarget(playerId, false);
         await this._wait(500);
-
-        console.log("🎬 Spawn Sequence Complete");
     }
 
     _createCameraTarget(x, y) {
         const id = this.entityManager.createEntity();
-        // Add IsoPosition so RenderSystem can follow it
-        // We do NOT add a Sprite, so it's invisible
         const isoPos = new IsoPositionComponent(x, y);
         this.entityManager.addComponent(id, isoPos);
         return id;
@@ -259,19 +209,12 @@ export default class GameController {
         // Render Loop
         EventBus.on('game:render', (canvasManager) => {
             const ctx = canvasManager.ctx;
-
-            // Initialize HUD if not (handled in create already)
-
-            // Render World
             this.dungeonRenderer.render(ctx, this.playerManager);
             this.playerRenderer.renderCursor(ctx, this.playerManager);
             this.rangeRenderer.render(ctx, this.playerManager);
-            this.enemyRenderer.render(canvasManager); // Render enemies on top of map
-
-            // Render FX
+            this.enemyRenderer.render(canvasManager);
             this.teleportSystem.render(ctx, this.isoRenderSystem, this.playerManager.getPlayerId());
-
-            // Update UI overlay
+            this.stompAttackSystem.render(ctx, this.isoRenderSystem);
             this.hudManager.update();
         });
 
@@ -279,26 +222,19 @@ export default class GameController {
         EventBus.on('game:update', (dt) => {
             this.testEngine.update(dt);
             this.teleportSystem.update(dt, this.playerManager.getPlayerId());
-            this.enemyRenderer.update(dt); // Update enemy animations
+            this.stompAttackSystem.update(dt);
+            this.enemyRenderer.update(dt);
         });
 
         // Config Changes
         EventBus.on('config:changed', ({ key, value }) => {
             const playerRange = this.playerManager.getRange();
             const mathComp = this.mathGameLogic.getMathComponent();
-
             switch (key) {
-                case 'rangeRadius':
-                    if (playerRange) playerRange.setRadius(value);
-                    break;
-                case 'rangePattern':
-                    if (playerRange) playerRange.setPattern(value);
-                    break;
-                case 'timeLimit':
-                    if (mathComp) mathComp.timeLimit = value;
-                    break;
+                case 'rangeRadius': if (playerRange) playerRange.setRadius(value); break;
+                case 'rangePattern': if (playerRange) playerRange.setPattern(value); break;
+                case 'timeLimit': if (mathComp) mathComp.timeLimit = value; break;
             }
-            console.log('⚙️ Config:', key, '=', value);
         });
 
         // Math Events
@@ -317,9 +253,6 @@ export default class GameController {
                 this.dungeonRenderer.setActiveCandidate(initialSelection);
             }
             this.dialController.closeDial();
-            // GUI removed in favor of gestures
-            // this.toggleConfirmButton(true);
-            // this.toggleNavButtons(true);
         });
 
         EventBus.on('selection:changed', ({ entityId }) => {
@@ -328,208 +261,286 @@ export default class GameController {
 
         EventBus.on('selection:ended', () => {
             this.dungeonRenderer.clearSelectionCandidates();
-            // this.toggleConfirmButton(false);
-            // this.toggleNavButtons(false);
+        });
+
+        // === COMBAT ===
+        EventBus.on('player:damage', ({ amount, source, type }) => {
+            console.log(`💔 Player takes ${amount} damage from ${type}!`);
+            document.body.classList.remove('shake-screen');
+            void document.body.offsetWidth;
+            document.body.classList.add('shake-screen');
+            const flash = document.getElementById('flash-overlay');
+            if (flash) {
+                flash.style.backgroundColor = 'rgba(255, 0, 0, 0.4)';
+                flash.classList.remove('flash');
+                void flash.offsetWidth;
+                flash.classList.add('flash');
+                setTimeout(() => { flash.style.backgroundColor = ''; }, 300);
+            }
+            VisualEffects.showToast(`-${amount} HP`, 'error');
+        });
+
+        EventBus.on('combat:enemy_attack', ({ enemyId, damage }) => {
+            console.log(`⚔️ Enemy ${enemyId} attack animation triggered`);
+        });
+
+        EventBus.on('enemy:wake', ({ enemyId }) => {
+            console.log(`👁️ Enemy ${enemyId} detected player!`);
         });
     }
 
-    // Bridge Logic (Input -> Game Action)
     handleInput(number, element, options = {}) {
-        // 1. Check Combat Interaction first
-        const combatEnemyId = this.enemySystem.getCombatTarget();
-        if (combatEnemyId) {
-            this._handleCombatInput(number, element, combatEnemyId);
+        // 1. Detectar si el click fue en un enemigo (Attack)
+        if (element && element.classList && element.classList.contains('enemy-sprite')) { // Handle raw elements check if legacy
+            const enemyId = parseInt(element.dataset.enemyId);
+            this._handleEnemyInteraction(enemyId);
             return;
         }
 
-        const math = this.mathGameLogic.getMathComponent();
-        if (!math) return;
-
-        const result = math.tryMatch(number);
-
-        if (result.correct) {
-            this._handleCorrectAnswer(number, element, result);
-        } else if (math.selectedIndex < 0) {
-            // No selection
-            const equations = document.querySelectorAll('.equation-card');
-            equations.forEach(eq => {
-                gsap.to(eq, { x: "+=10", yoyo: true, repeat: 5, duration: 0.05 });
-            });
-        } else {
-            this._handleWrongAnswer(element, result, options);
-        }
-    }
-
-    _handleCorrectAnswer(number, element, result) {
-        const selectedCard = document.querySelector('.equation-card.selected');
-        if (selectedCard) {
-            VisualEffects.createLaserEffect(element, selectedCard);
+        // 2. Click en Tile (Move + Eat)
+        if (options.isEnemy) {
+            this._handleEnemyInteraction(options.enemyId);
+            return;
         }
 
-        // Screen FX
-        document.body.classList.remove('shake-screen');
-        void document.body.offsetWidth;
-        document.body.classList.add('shake-screen');
+        const hasCoords = element && element.dataset && element.dataset.x !== undefined;
+        let tx = hasCoords ? parseInt(element.dataset.x) : NaN;
+        let ty = hasCoords ? parseInt(element.dataset.y) : NaN;
 
-        if (result.combo >= 5) {
-            const flash = document.getElementById('flash-overlay');
-            if (flash) {
-                flash.classList.remove('flask');
-                void flash.offsetWidth;
-                flash.classList.add('flash');
+        // Abstract Input Handling
+        if ((isNaN(tx) || isNaN(ty)) && typeof number === 'number') {
+            // === VALIDATE EQUATION ANSWER FIRST ===
+            const math = this.mathGameLogic.getMathComponent();
+
+            if (!math || math.selectedIndex === -1) {
+                VisualEffects.showToast("Selecciona una ecuación primero", "warning");
+                return;
             }
+
+            const selectedEq = math.equations[math.selectedIndex];
+            if (!selectedEq || selectedEq.result !== number) {
+                // WRONG ANSWER - block tile selection
+                VisualEffects.showToast("¡Incorrecto!", "error");
+                math.wrongCount++;
+                math.combo = 0;
+                math.multiplier = 1;
+                math.regenerateEquation(math.selectedIndex);
+                this.hudManager.refresh();
+                return;
+            }
+
+            // CORRECT ANSWER - proceed with tile selection
+            const rangeComp = this.playerManager.getRange();
+            const playerPos = this.playerManager.getPosition();
+            const candidates = this.dungeonManager.findAllBlocksWithNumber(number, playerPos, rangeComp);
+
+            if (candidates.length > 0) {
+                this.blockSelectSystem.enableSelectionMode(candidates, (selectedBlock) => {
+                    this._performManaMovement({ x: selectedBlock.blockPos.gridX, y: selectedBlock.blockPos.gridY }, number, null);
+                });
+            } else if (options.fromDial) {
+                VisualEffects.showToast(`No ${number}s in range!`, "warning");
+                console.warn(`Search for ${number} failed. Range:`, rangeComp ? rangeComp.radius : 'N/A', "Pos:", playerPos);
+            }
+            return;
         }
 
-        // Find Target and Distance
+        if (isNaN(tx) || isNaN(ty)) return;
+
+        // Verify Range using RangeComponent
+        const rangeComp = this.playerManager.getRange();
         const playerPos = this.playerManager.getPosition();
-        const range = this.playerManager.getRange();
 
-        // New logic: Find ALL valid candidates
-        const candidates = this.dungeonManager.findAllBlocksWithNumber(number, playerPos, range);
+        let inRange = false;
 
-        if (candidates.length === 0) {
-            // Should not happen if generation is correct, but safe fallback
-            console.warn("No valid targets found for answer", number);
-        } else if (candidates.length === 1) {
-            // Single target - Auto Teleport
-            this._performMovement(candidates[0].blockPos, candidates[0].dist);
+        if (rangeComp && playerPos) {
+            inRange = rangeComp.isInRange(playerPos.gridX, playerPos.gridY, playerPos.gridZ || 0, tx, ty, 0);
         } else {
-            // Multiple targets - CHOICE MODE
-            VisualEffects.showToast("CHOOSE DESTINATION!", "warning");
+            // Fallback if no range component
+            const dist = Math.sqrt(Math.pow(tx - playerPos.gridX, 2) + Math.pow(ty - playerPos.gridY, 2));
+            inRange = dist <= 1.5;
+        }
 
-
-
-            // Enable selection
-            this.blockSelectSystem.enableSelectionMode(candidates, (selectedBlock) => {
-                this.dungeonRenderer.clearSelectionCandidates();
-
-                // Determine distance for selected block
-                const cand = candidates.find(c => c.entityId === selectedBlock.entityId);
-                const dist = cand ? cand.dist : 0;
-                this._performMovement(selectedBlock.blockPos, dist);
-            });
+        if (inRange) {
+            // Pass numberVal correctly
+            this._performManaMovement({ x: tx, y: ty }, number, element);
+        } else {
+            VisualEffects.showToast("Too Far!", "warning");
         }
     }
 
-    _performMovement(targetPos, dist) {
-        console.log(`🚶 Move Dist: ${dist.toFixed(2)}`);
+    _performManaMovement(targetPos, numberVal, element) {
+        // Ensure selection mode is closed if we move
+        this.blockSelectSystem.disableSelectionMode();
 
-        // HYBRID MOVEMENT LOGIC
-        // 1. ADJACENT (Dist < 2.5): Walk/Hop - Free
-        if (dist < 2.5) {
-            // TODO: Use a walk animation if available, or fast teleport
-            this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+        // 1. Mover Jugador
+        this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
+
+        // 2. Consumir Numero (EAT)
+        this.playerManager.addCharge(numberVal);
+
+        // === STOMP ATTACK CHECK ===
+        const stompResult = this._checkStompTarget(targetPos);
+        if (stompResult) {
+            const damage = numberVal * stompResult.multiplier;
+            this.stompAttackSystem.triggerStomp(
+                stompResult.enemyId,
+                damage,
+                stompResult.isCritical,
+                targetPos
+            );
         }
-        // 2. NEAR (Dist 2.5 - 5.5): Teleport - Standard
-        else if (dist <= 5.5) {
-            this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
-        }
-        // 3. FAR (Dist > 5.5): Long Teleport - Cost
-        else {
-            this.teleportSystem.teleportTo(this.playerManager.getPlayerId(), targetPos);
-            // Penalty cost logic
+
+        // Track bonus status (declared outside try for scope visibility)
+        let isBonus = false;
+
+        // === MATH BONUS CHECK ===
+        try {
             const math = this.mathGameLogic.getMathComponent();
-            if (math) {
-                math.combo = Math.max(0, math.combo - 2); // Cost 2 combo
-                EventBus.emit('fx:cost', { amount: 2, label: '-2 COMBO' });
+
+            if (math && math.selectedIndex !== -1) {
+                // Ensure equations array exists and index is valid
+                if (math.equations && math.equations[math.selectedIndex]) {
+                    const eq = math.equations[math.selectedIndex];
+
+                    // Check answer (using loose equality for safety)
+                    if (eq && eq.result == numberVal) {
+                        // BONUS!
+                        isBonus = true;
+                        VisualEffects.showToast("⚡ BONUS CHARGE!", "success");
+
+                        // Add extra charge
+                        const bonus = 5;
+                        this.playerManager.addCharge(bonus);
+
+                        // Resolve Equation
+                        // Ensure tryMatch exists before calling
+                        if (typeof math.tryMatch === 'function') {
+                            math.tryMatch(numberVal);
+                        } else {
+                            console.warn("MathComponent.tryMatch is missing!");
+                            // Fallback manual cleanup if method missing
+                            math.equations[math.selectedIndex] = math.generateEquation();
+                            math.selectedIndex = -1;
+                        }
+
+                        EventBus.emit('math:correct');
+                    }
+                }
             }
+        } catch (err) {
+            console.error("Error in Math Bonus Check:", err);
+            // Non-fatal, continue gameplay
         }
 
-        // Sound Events
-        if (result.combo > 1) EventBus.emit('combo:up');
-        if (result.multiplier > 1 && (result.combo === 5 || result.combo === 10)) EventBus.emit('combo:multiplier');
-
-        // Check for difficulty increase every 5 combos
-        if (this.difficultyManager.checkAndUpdateDifficulty(result.combo)) {
-            const newConfig = this.difficultyManager.getCurrentConfig();
-            const math = this.mathGameLogic.getMathComponent();
-            if (math) {
-                math.setDifficultyConfig(newConfig);
-            }
-            // Regenerate tile numbers if negative results now allowed
-            if (newConfig.allowNegativeResults) {
-                this.dungeonManager.regenerateTileNumbers(
-                    newConfig.resultMin,
-                    newConfig.resultMax
-                );
+        // 3. Visual Feedback
+        if (element) {
+            const label = isBonus ? `+${numberVal} (+5)` : `+${numberVal}`;
+            const color = isBonus ? '#ffff00' : '#00ffcc';
+            // If element is a pure object mock from BlockSelectSystem, it might not have visual methods?
+            // Assuming element is a DOM node OR BlockSelectSystem needs to handle visuals?
+            // BlockSelectSystem handles creating visuals? No, it calls this.
+            // If 'element' is valid DOM node:
+            if (element.textContent !== undefined) {
+                VisualEffects.createFloatingText(element, label, { color: color, fontSize: '20px' });
+                element.textContent = '';
+                element.classList.add('consumed');
             }
         }
 
         this.hudManager.refresh();
-        EventBus.emit('math:correct');
 
-        // Regenerate equations based on new position
-        this.regenerateEquations();
+        // 4. Enemy Turn
+        this.enemySystem.doTurn();
     }
 
-    _handleWrongAnswer(element, result, options) {
-        // Global FX
-        VisualEffects.triggerShatterEffect();
+    _handleEnemyInteraction(enemyId) {
+        const combat = this.entityManager.getComponent(enemyId, 'CombatComponent');
+        if (!combat) return;
 
-        if (!options.fromDial) {
-            element.classList.add('wrong');
-            const selectedCard = document.querySelector('.equation-card.selected');
-            if (selectedCard) {
-                gsap.to(selectedCard, { x: "+=20", backgroundColor: "#ff0055", yoyo: true, repeat: 5, duration: 0.05 });
+        // ATTACK LOGIC
+        const charge = this.playerManager.accumulatedCharge;
+
+        if (charge > 0) {
+            // Deal Damage
+            const dead = combat.takeDamage(charge);
+
+            VisualEffects.triggerShatterEffect();
+            EventBus.emit('combat:damage_dealt', { damage: charge, target: enemyId });
+
+            // Consume Charge
+            const usedCharge = this.playerManager.resetCharge();
+            this.hudManager.refresh();
+
+            if (dead) {
+                console.log("ENEMY DEFEATED!");
+                EventBus.emit('enemy:death', { enemyId });
+                this.entityManager.removeEntity(enemyId);
+            } else {
+                VisualEffects.showToast(`Hit: ${charge}`, 'success');
             }
-            setTimeout(() => element.classList.remove('wrong'), 300);
-        }
 
-        if (result.combo === 0) EventBus.emit('combo:break');
-        EventBus.emit('math:wrong');
+            this.enemySystem.doTurn();
+
+        } else {
+            VisualEffects.showToast("No Charge!", "error");
+        }
     }
 
     regenerateEquations() {
         const math = this.mathGameLogic.getMathComponent();
-        if (math) math.regenerateAllEquations();
-        this.hudManager.refresh();
+        if (math) math.generateNew();
     }
 
-    _handleCombatInput(number, element, enemyId) {
-        const combat = this.entityManager.getComponent(enemyId, 'CombatComponent');
-        if (!combat || !combat.active) return;
+    /**
+     * Verifica si hay enemigos en la posición de destino o adyacentes
+     * @param {Object} targetPos - Posición {x, y} donde aterriza el jugador
+     * @returns {Object|null} - { enemyId, multiplier, isCritical } o null
+     */
+    _checkStompTarget(targetPos) {
+        const enemies = this.entityManager.query('EnemyComponent', 'IsoPosition');
 
-        // Buscar si el número propuesto mata a alguno de la cabeza
-        // Check if equation result matches any head number
-        const math = this.mathGameLogic.getMathComponent();
-        const result = math.tryMatch(number); // Validate equation logic first
+        const tx = targetPos.x ?? targetPos.gridX;
+        const ty = targetPos.y ?? targetPos.gridY;
 
-        if (result.correct) {
-            // Check if result matches any of the enemy's numbers
-            const idx = combat.headNumbers.indexOf(result.result); // Using result value
-
-            if (idx !== -1) {
-                // HIT!
-                combat.headNumbers.splice(idx, 1);
-
-                // FX
-                VisualEffects.createLaserEffect(element, { x: window.innerWidth / 2, y: window.innerHeight / 2 }); // Generic center for now
-                EventBus.emit('math:correct'); // Play sound
-                this.hudManager.refresh(); // Clear input
-                this.regenerateEquations();
-
-                // Check Death
-                if (combat.headNumbers.length === 0) {
-                    // Enemy Defeated
-                    console.log("ENEMY DEFEATED!");
-                    EventBus.emit('enemy:death', { enemyId });
-                    this.entityManager.removeEntity(enemyId);
-                    VisualEffects.triggerShatterEffect(); // Good shatter
-                    // Bonus?
-                }
-            } else {
-                // Correct Math, but Wrong Target (Enemy doesn't have that number)
-                // Penalty? Or just ignore? 
-                // For now: Treat as wrong to encourage precision
-                this._handleWrongAnswer(element, result, { isCombat: true });
+        // Primero verificar si caímos directamente sobre un enemigo (CRITICAL)
+        for (const enemyId of enemies) {
+            const pos = this.entityManager.getComponent(enemyId, 'IsoPosition');
+            if (pos && pos.gridX === tx && pos.gridY === ty) {
+                return {
+                    enemyId,
+                    multiplier: 2.0,
+                    isCritical: true
+                };
             }
-        } else {
-            // Wrong Math
-            this._handleWrongAnswer(element, result, { isCombat: true });
         }
+
+        // Luego verificar casillas adyacentes (8 direcciones)
+        const adjacentOffsets = [
+            { x: -1, y: -1 }, { x: 0, y: -1 }, { x: 1, y: -1 },
+            { x: -1, y: 0 }, { x: 1, y: 0 },
+            { x: -1, y: 1 }, { x: 0, y: 1 }, { x: 1, y: 1 }
+        ];
+
+        for (const enemyId of enemies) {
+            const pos = this.entityManager.getComponent(enemyId, 'IsoPosition');
+            if (!pos) continue;
+
+            for (const offset of adjacentOffsets) {
+                if (pos.gridX === tx + offset.x && pos.gridY === ty + offset.y) {
+                    return {
+                        enemyId,
+                        multiplier: 1.0,
+                        isCritical: false
+                    };
+                }
+            }
+        }
+
+        return null;
     }
 
-    _exposeDebug() { // Keeping existing exposeDebug
+    _exposeDebug() {
         window.DEBUG = {
             gameController: this,
             game: this.game,

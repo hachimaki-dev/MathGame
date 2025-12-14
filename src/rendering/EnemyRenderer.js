@@ -19,7 +19,9 @@ export default class EnemyRenderer extends System {
         this.isoRenderSystem = isoRenderSystem;
 
         // Configuración visual
-        this.pixelSize = 4; // Escala de píxeles (16 * 4 = 64px sprite)
+        // IMPORTANTE: pixelSize * 16 debe ser proporcional a TILE_WIDTH (32px)
+        // pixelSize=2 → sprite 32px = 1 tile de ancho (proporcional)
+        this.pixelSize = 2; // Escala de píxeles (16 * 2 = 32px sprite)
         this.tileSize = ISO_CONFIG.TILE_SIZE || 32;
 
         // Debug mode
@@ -70,21 +72,22 @@ export default class EnemyRenderer extends System {
             const enemy = this.entityManager.getComponent(id, 'EnemyComponent');
             const combat = this.entityManager.getComponent(id, 'CombatComponent');
 
-            this.drawEnemy(pos, enemy);
+            this.drawEnemy(pos, enemy, combat);
 
-            // UI de combate (números sobre la cabeza)
-            if (combat && combat.active && combat.headNumbers.length > 0) {
-                this.drawCombatUI(pos, combat, enemy.scale);
+            // UI de combate (HP Bar)
+            // Mostrar siempre si tiene combate (ahora que no hay "modo combate", mostramos siempre si está vivo/despierto)
+            if (combat && (enemy.isAwake || combat.active || true)) { // Force true mostly
+                this.drawHPBar(pos, combat, enemy.scale);
             }
 
-            // Indicador de estado
+            // Indicador de estado (alerta o movimientos restantes)
             if (enemy.isAwake && !combat?.active) {
                 this.drawStateIndicator(pos, enemy);
             }
         });
     }
 
-    drawEnemy(pos, enemy) {
+    drawEnemy(pos, enemy, combat = null) {
         const coords = this.isoRenderSystem.gridToScreen(pos.gridX, pos.gridY, pos.gridZ || 0);
         const screenX = coords.x + this.isoRenderSystem.cameraX;
         const screenY = coords.y + this.isoRenderSystem.cameraY;
@@ -92,62 +95,83 @@ export default class EnemyRenderer extends System {
         const currentSprite = enemy.getCurrentSprite();
         if (!currentSprite || currentSprite.length === 0) return;
 
-        // Dimensiones del sprite
+        // Flash de ataque (cuando el enemigo acaba de atacar) Or Damage Taken
+        // In CombatComponent we have 'flashTimer' for hit feedback
+        const isHitFlashing = combat && combat.flashTimer > 0;
+        const isAttackFlashing = combat && combat.attackTimer > (combat.attackDelay - 0.2); // Just before attack
+
+        // Dimensiones del sprite (16px * pixelSize)
         const spriteWidth = 16 * this.pixelSize;
         const spriteHeight = 16 * this.pixelSize;
 
-        // Aplicar escala de spawn
-        const scaledWidth = spriteWidth * enemy.scale;
-        const scaledHeight = spriteHeight * enemy.scale;
+        // Aplicar escala de spawn animation y visualSquash
+        const squash = enemy.visualSquash || 1.0;
+        // Squash afecta altura inversamente proporcional al ancho (conserva "masa")
+        const squashedWidth = spriteWidth * enemy.scale * (2 - squash);
+        const squashedHeight = spriteHeight * enemy.scale * squash;
 
-        // Posición centrada, base fija
-        const drawX = screenX - scaledWidth / 2;
-        const baseScreenY = screenY + (ISO_CONFIG.TILE_HEIGHT / 2);
-        const drawY = baseScreenY - scaledHeight;
+        // === FEET-GROUNDED ANCHORING ===
+        // El sprite se centra horizontalmente en el tile
+        // y se ancla verticalmente desde la BASE del tile isométrico
+        // (el punto más bajo del rombo)
+        // Incluir offsets de animación de movimiento
+        const offsetX = pos.offsetX || 0;
+        const offsetY = pos.offsetY || 0;
 
-        // === SOMBRA ===
+        const drawX = screenX - (squashedWidth / 2) + offsetX;
+
+        // screenY es el CENTRO del rombo isométrico
+        // La BASE del rombo está en screenY + TILE_HEIGHT/2
+        // El sprite debe "pararse" ahí, así que restamos la altura del sprite
+        const tileBaseY = screenY + (ISO_CONFIG.TILE_HEIGHT / 2) + offsetY;
+        const drawY = tileBaseY - squashedHeight;
+
+        // === SOMBRA (proporcional al tile) ===
         if (enemy.scale > 0.1) {
-            this.ctx.fillStyle = `rgba(0,0,0,${0.3 * enemy.scale})`;
+            this.ctx.fillStyle = `rgba(0,0,0,${0.25 * enemy.scale})`;
             this.ctx.beginPath();
             this.ctx.ellipse(
-                screenX,
-                baseScreenY,
-                scaledWidth / 2.5,
-                scaledHeight / 6,
+                screenX + offsetX,                   // Centro X del tile + offset
+                tileBaseY - 2,                       // Ligeramente sobre la base
+                squashedWidth / 3,                   // Radio X proporcional
+                ISO_CONFIG.TILE_HEIGHT / 2.5,        // Radio Y proporcional al tile
                 0, 0, Math.PI * 2
             );
             this.ctx.fill();
         }
 
         // === SPRITE ===
+        // Calcular tamaño de pixel considerando squash
+        const pixelW = (squashedWidth / 16);
+        const pixelH = (squashedHeight / 16);
+
+        // Shake logic derived from CombatComponent hitShake
+        const shakeX = combat && combat.hitShake > 0 ? (Math.random() - 0.5) * 4 : 0;
+        const shakeY = combat && combat.hitShake > 0 ? (Math.random() - 0.5) * 4 : 0;
+
         for (let r = 0; r < 16; r++) {
             for (let c = 0; c < 16; c++) {
                 const pixel = currentSprite[r]?.[c];
                 if (pixel) {
-                    // Efecto de flash (daño)
-                    if (enemy.isFlashing) {
+                    // Efecto de flash
+                    if (enemy.isFlashing || isHitFlashing) {
+                        // Flash blanco (recibiendo daño)
                         this.ctx.fillStyle = '#ffffff';
+                    } else if (isAttackFlashing) {
+                        // Flash rojo (atacando)
+                        this.ctx.fillStyle = '#ff4444';
                     } else {
                         this.ctx.fillStyle = `rgb(${Math.floor(pixel.r)},${Math.floor(pixel.g)},${Math.floor(pixel.b)})`;
                     }
 
                     this.ctx.fillRect(
-                        drawX + c * this.pixelSize * enemy.scale,
-                        drawY + r * this.pixelSize * enemy.scale,
-                        this.pixelSize * enemy.scale + 0.5,
-                        this.pixelSize * enemy.scale + 0.5
+                        drawX + c * pixelW + shakeX,
+                        drawY + r * pixelH + shakeY,
+                        pixelW + 0.5,
+                        pixelH + 0.5
                     );
                 }
             }
-        }
-
-        // === DEBUG ===
-        if (this.debug) {
-            this.ctx.strokeStyle = 'rgba(255, 0, 0, 0.5)';
-            this.ctx.strokeRect(drawX, drawY, scaledWidth, scaledHeight);
-            this.ctx.fillStyle = '#fff';
-            this.ctx.font = '8px monospace';
-            this.ctx.fillText(`${enemy.variantId} F:${enemy.frame}`, drawX, drawY - 5);
         }
     }
 
@@ -167,75 +191,45 @@ export default class EnemyRenderer extends System {
         }
     }
 
-    drawCombatUI(pos, combat, scale = 1) {
+    drawHPBar(pos, combat, scale = 1) {
         if (scale < 0.8) return;
 
         const coords = this.isoRenderSystem.gridToScreen(pos.gridX, pos.gridY, pos.gridZ || 0);
         const screenX = coords.x + this.isoRenderSystem.cameraX;
         const screenY = coords.y + this.isoRenderSystem.cameraY;
 
-        // Posición sobre el enemigo
-        const startY = screenY - 70 * scale;
-        const spacing = 18;
-
-        // Fondo
-        const totalHeight = combat.headNumbers.length * spacing + 12;
-        const maxWidth = 36;
+        // Posición sobre el enemigo, similar al Equation Card
+        const startY = screenY - 65 * scale;
 
         this.ctx.save();
 
-        // Sombra del contenedor
-        this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-        this.ctx.beginPath();
-        this.ctx.roundRect(
-            screenX - maxWidth / 2 + 2,
-            startY - totalHeight + 2,
-            maxWidth,
-            totalHeight,
-            6
-        );
-        this.ctx.fill();
+        // === HP BAR CONFIG ===
+        const width = 40;
+        const height = 6;
+        const progress = Math.max(0, combat.hp / combat.maxHp);
 
-        // Contenedor
-        this.ctx.fillStyle = 'rgba(40, 20, 60, 0.9)';
-        this.ctx.beginPath();
-        this.ctx.roundRect(
-            screenX - maxWidth / 2,
-            startY - totalHeight,
-            maxWidth,
-            totalHeight,
-            6
-        );
-        this.ctx.fill();
+        this.ctx.translate(screenX, startY);
 
-        // Borde brillante
-        this.ctx.strokeStyle = 'rgba(255, 100, 150, 0.6)';
+        // Background (Black)
+        this.ctx.fillStyle = '#111';
+        this.ctx.fillRect(-width / 2, -height / 2, width, height);
+
+        // Fill Damage color
+        this.ctx.fillStyle = '#ff2255';
+        this.ctx.fillRect(-width / 2, -height / 2, width * progress, height);
+
+        // Border
+        this.ctx.strokeStyle = '#fff';
         this.ctx.lineWidth = 1;
-        this.ctx.stroke();
+        this.ctx.strokeRect(-width / 2, -height / 2, width, height);
 
-        // Números
-        this.ctx.font = 'bold 14px monospace';
+        // Text Value (e.g., "15/20")
+        this.ctx.fillStyle = '#fff';
+        this.ctx.font = 'bold 10px monospace';
         this.ctx.textAlign = 'center';
-        this.ctx.textBaseline = 'middle';
-
-        combat.headNumbers.forEach((num, index) => {
-            const y = startY - 8 - (index * spacing);
-
-            // Glow effect
-            this.ctx.shadowColor = num < 0 ? '#ff4444' : '#44ff44';
-            this.ctx.shadowBlur = 4;
-
-            // Color basado en valor
-            if (num < 0) {
-                this.ctx.fillStyle = '#ff8888';
-            } else if (num > 10) {
-                this.ctx.fillStyle = '#ffdd44';
-            } else {
-                this.ctx.fillStyle = '#ffffff';
-            }
-
-            this.ctx.fillText(num, screenX, y);
-        });
+        // Stroke for visibility
+        this.ctx.strokeText(`${combat.hp}`, 0, -8);
+        this.ctx.fillText(`${combat.hp}`, 0, -8);
 
         this.ctx.restore();
     }

@@ -160,7 +160,8 @@ export default class DungeonManager {
             const numberBlock = this.entityManager.getComponent(blockId, 'NumberBlock');
 
             if (!blockPos || !numberBlock) continue;
-            if (numberBlock.number !== number) continue;
+            // Loose comparison to handle potential string/number mismatches
+            if (numberBlock.number != number) continue;
 
             if (!playerRange.isInRange(
                 playerPos.gridX, playerPos.gridY, playerPos.gridZ,

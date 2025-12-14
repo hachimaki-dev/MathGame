@@ -51,6 +51,17 @@ export default class EnemyComponent {
         this.speed = 1.0;           // Multiplicador de velocidad
         this.special = null;        // Habilidad especial
 
+        // === MOVIMIENTO INTERPOLADO ===
+        this.targetGridX = null;    // Destino X (null = no se está moviendo)
+        this.targetGridY = null;    // Destino Y
+        this.moveProgress = 0;      // 0-1 progreso de interpolación
+        this.moveDuration = 0.3;    // Duración del movimiento en segundos
+        this.isMoving = false;      // Flag de movimiento activo
+
+        // === FEEDBACK VISUAL ===
+        this.movesUntilAction = 2;  // Errores restantes para moverse (visual)
+        this.visualSquash = 1.0;    // 1.0 = normal, <1 = squash, >1 = stretch
+
         // === VISUAL ===
         this.palette = null;        // Paleta de colores (del variant)
         this.shape = 'blob';        // Forma base del sprite
