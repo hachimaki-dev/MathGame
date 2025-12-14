@@ -152,26 +152,76 @@
     box-shadow: 0 0 10px var(--neon-lime);
 }
 
-/* LEVEL TIMER */
+/* LEVEL TIMER - GLAMOUR MINIMALIST */
 .level-timer-container {
+    position: absolute;
+    top: 15px;
+    right: 15px;
     display: flex;
-    flex-direction: column;
     align-items: center;
-    background: rgba(0, 0, 0, 0.5);
-    padding: 5px 15px;
-    border-radius: 8px;
-    border: 1px solid var(--neon-lime);
-    margin-top: 10px;
+    gap: 8px;
+    pointer-events: none;
+    z-index: 1000;
+
+    /* Transparent Pill Backdrop */
+    background: rgba(17, 17, 17, 0.4);
+    /* --neon-bg with low alpha */
+    padding: 6px 12px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(2px);
+
+    transition: all 0.3s ease;
+    opacity: 0.7;
+    /* Semi-transparent default */
+}
+
+/* Hover effect for clarity if needed (though it's pointer-events: none usually, this is for future proofing) */
+.level-timer-container:hover {
+    opacity: 1;
+    background: rgba(17, 17, 17, 0.8);
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+/* Decorator Dot (The 'Glamour' Accent) */
+.level-timer-container::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--neon-pink);
+    box-shadow: 0 0 5px var(--neon-pink);
+    animation: slowBlink 2s infinite ease-in-out;
 }
 
 .level-timer-text {
-    font-size: 24px;
-    color: var(--neon-lime);
-    text-shadow: 0 0 10px var(--neon-lime), 2px 2px 0 #000;
-    font-family: 'Courier New', monospace;
-    /* Monospaced for stable digits */
-    font-weight: bold;
-    letter-spacing: 2px;
+    font-family: 'Helvetica Neue', 'Arial', sans-serif;
+    /* Clean, phone-like font */
+    font-size: 14px;
+    color: var(--neon-white);
+    font-weight: 500;
+    letter-spacing: 1px;
+    text-shadow: none;
+    /* No heavy shadows */
+
+    /* Clean gradient text for subtle glamour */
+    background: linear-gradient(to right, #ffffff, #e0e0e0);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+@keyframes slowBlink {
+
+    0%,
+    100% {
+        opacity: 0.5;
+        transform: scale(0.8);
+    }
+
+    50% {
+        opacity: 1;
+        transform: scale(1.2);
+    }
 }
 
 /* MANGA IMPACT EQUATIONS - BOTTOM HORIZONTAL LAYOUT */

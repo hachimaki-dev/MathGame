@@ -34,10 +34,11 @@ export default class HUDManager {
                     <span id="player-charge" class="value" style="font-size: 24px; font-weight: bold; color: #fff;">0</span>
                 </div>
 
-                <div class="level-timer-container">
-                    <span class="label">TIEMPO</span>
-                    <div id="level-timer-display" class="level-timer-text">00:00.000</div>
-                </div>
+            </div>
+
+            <div class="level-timer-container">
+                <span class="label" style="display:none">TIEMPO</span>
+                <div id="level-timer-display" class="level-timer-text">00:00.000</div>
             </div>
             
             <div class="bounty-track" id="equations-container"></div>
