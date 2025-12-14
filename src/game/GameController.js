@@ -180,7 +180,7 @@ export default class GameController {
         }
 
         const enemiesToSpawn = [];
-        const spawnCount = 2; // Desired number of enemies
+        const spawnCount = 3; // Desired number of enemies
 
         // Filter out positions too close to player (optional, but good for gameplay)
         // Let's just pick random ones for now, maybe ensure they aren't unique.
@@ -193,11 +193,19 @@ export default class GameController {
 
         const playerId = this.playerManager.getPlayerId();
         await this._wait(500);
-        for (const pos of enemiesToSpawn) {
+        for (const [i, pos] of enemiesToSpawn.entries()) {
             const camTargetId = this._createCameraTarget(pos.x, pos.y);
             this.isoRenderSystem.setFollowTarget(camTargetId, false);
             await this._wait(800);
-            this.enemyFactory.createEnemy(pos.x, pos.y, 1);
+            await this._wait(800);
+
+            // TEST NEW ENEMIES
+            let type = 'SLIME';
+            if (i === 0) type = 'MINION_EXPLOSIVE';
+            if (i === 1) type = 'CAPTAIN_RANGED';
+            if (i === 2) type = 'BOSS_SUMMONER';
+
+            this.enemyFactory.createEnemy(pos.x, pos.y, 1, type);
             await this._wait(600);
             this.entityManager.destroyEntity(camTargetId);
         }
@@ -305,6 +313,46 @@ export default class GameController {
         EventBus.on('enemy:wake', ({ enemyId }) => {
             console.log(`👁️ Enemy ${enemyId} detected player!`);
         });
+
+        // === NEW ENEMY MECHANICS ===
+        EventBus.on('boss:action', ({ type, bossId }) => {
+            if (type === 'summon') {
+                this._bossSummonMinion(bossId);
+            }
+        });
+    }
+
+    _bossSummonMinion(bossId) {
+        // Find empty adjacent tile
+        const bossPos = this.entityManager.getComponent(bossId, 'IsoPosition');
+        if (!bossPos) return;
+
+        const adjacent = [
+            { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }
+        ];
+
+        // Shuffle to be random
+        adjacent.sort(() => Math.random() - 0.5);
+
+        for (const offset of adjacent) {
+            const tx = bossPos.gridX + offset.x;
+            const ty = bossPos.gridY + offset.y;
+
+            // Allow if walkable (simple 1 check, assuming floor is 1)
+            const mapData = this.dungeonManager.getDungeonData();
+            if (tx >= 0 && tx < mapData.width && ty >= 0 && ty < mapData.height) {
+                if (mapData.map[ty][tx] === 1) {
+                    // Check if occupied by another enemy
+                    // (Skipping strict check for fun loop, but ideally check)
+
+                    console.log(`😈 Boss monitors summoning at ${tx},${ty}`);
+                    // Trigger visual effect?
+                    this.enemyFactory.createEnemy(tx, ty, 1, 'MINION_EXPLOSIVE'); // Summon CHISPA
+                    VisualEffects.showToast("¡ESBIRROS!", "warning");
+                    break; // Summon only 1
+                }
+            }
+        }
     }
 
     handleInput(number, element, options = {}) {
@@ -538,6 +586,13 @@ export default class GameController {
             if (dead) {
                 console.log("ENEMY DEFEATED!");
                 EventBus.emit('enemy:death', { enemyId });
+
+                // CHECK DEATH RATTLES (Explosion)
+                const enemyComp = this.entityManager.getComponent(enemyId, 'EnemyComponent');
+                if (enemyComp && enemyComp.variant && enemyComp.variant.special === 'explode_on_death') {
+                    this._triggerEnemyExplosion(enemyId);
+                }
+
                 this.entityManager.removeEntity(enemyId);
             } else {
                 VisualEffects.showToast(`Hit: ${charge}`, 'success');
@@ -635,5 +690,26 @@ export default class GameController {
             SoundManager,
             WavExporter
         };
+    }
+
+    _triggerEnemyExplosion(enemyId) {
+        const pos = this.entityManager.getComponent(enemyId, 'IsoPosition');
+        if (!pos) return;
+
+        console.log("💥 CHISPA EXPLOSION!");
+        VisualEffects.showToast("¡EXPLOSIÓN!", "error");
+
+        // Visual effect at pos
+        // TODO: Add proper particle effect
+
+        // Damage Player if close
+        const playerPos = this.playerManager.getPosition();
+        const dist = Math.abs(pos.gridX - playerPos.gridX) + Math.abs(pos.gridY - playerPos.gridY);
+
+        if (dist <= 1.5) {
+            const dmg = 20; // Big damage
+            EventBus.emit('player:damage', { amount: dmg, source: enemyId, type: 'explosion' });
+            this.playerManager.removeCharge(dmg); // Lose charge too?
+        }
     }
 }

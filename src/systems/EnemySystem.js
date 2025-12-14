@@ -96,6 +96,30 @@ export default class EnemySystem extends System {
             const dy = playerPos.gridY - enemyPos.gridY;
             const dist = Math.abs(dx) + Math.abs(dy);
 
+            // SPECIAL MECHANICS
+            // A. CENTINELA (Laser Beam)
+            if (enemyComp.variant && enemyComp.variant.special === 'laser_beam') {
+                // Check Orthogonal Line of Sight
+                const isAlignedX = playerPos.gridX === enemyPos.gridX;
+                const isAlignedY = playerPos.gridY === enemyPos.gridY;
+
+                // Dispara si está alineado y a menos de aggroRange
+                if ((isAlignedX || isAlignedY) && dist <= enemyComp.aggroRange && dist > 1) {
+                    this._fireLaser(entityId, enemyPos, playerPos, combatComp);
+                    return; // Consumes turn
+                }
+            }
+
+            // B. BOSS SUMMONER (Teleport/Summon)
+            if (enemyComp.variant && enemyComp.variant.isBoss) {
+                // Simple Boss AI: 1/3 chance to do nothing (cast spell?), 1/3 move, 1/3 attack
+                // For MVP, if far away, just wait (menacingly) or summon
+                if (dist > 3 && Math.random() < 0.3) {
+                    EventBus.emit('boss:action', { type: 'summon', bossId: entityId });
+                    return; // Consumes turn
+                }
+            }
+
             // 2. Attack or Move
             // Rango de ataque: 1 (Adyacente ortogonal) o 1.5 (incluye diagonales)
             // Para "Mover o Atacar", si está adyacente, ATACA.
@@ -145,6 +169,24 @@ export default class EnemySystem extends System {
                 }
             }
         });
+    }
+
+    _fireLaser(entityId, enemyPos, playerPos, combatComp) {
+        console.log(`⚡ Laser fired by ${entityId}`);
+        // Emit event for visual beam (handled by a renderer or visual effect system)
+        EventBus.emit('effect:laser', {
+            x1: enemyPos.gridX, y1: enemyPos.gridY,
+            x2: playerPos.gridX, y2: playerPos.gridY
+        });
+
+        // Instant Damage
+        if (combatComp) {
+            EventBus.emit('player:damage', {
+                amount: Math.ceil(combatComp.attackDamage * 1.5), // Laser hurts more
+                source: entityId,
+                type: 'laser'
+            });
+        }
     }
 
     moveEnemy(entityId, pos, enemy, x, y) {

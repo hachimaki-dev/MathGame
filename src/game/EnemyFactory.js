@@ -148,6 +148,12 @@ export default class EnemyFactory {
                 return this._generateChestPixel(x, y, palette, animType);
             case 'geometric':
                 return this._generateGeometricPixel(x, y, dist, palette, frameIndex);
+            case 'jagged':
+                return this._generateJaggedPixel(x, y, dist, palette, breathe, frameIndex);
+            case 'eye':
+                return this._generateEyePixel(x, y, dist, palette, breathe, animType);
+            case 'glitch':
+                return this._generateGlitchPixel(x, y, palette, frameIndex);
             default:
                 return this._generateBlobPixel(x, y, dist, palette, breathe, bounce);
         }
@@ -299,6 +305,88 @@ export default class EnemyFactory {
             return palette.secondary;
         }
 
+        return palette.primary;
+    }
+
+    _generateJaggedPixel(x, y, dist, palette, breathe, frameIndex) {
+        // CHISPA: Bola de pinchos errática
+        const angle = Math.atan2(y - 7.5, x - 7.5);
+        const spikes = Math.sin(angle * 5 + frameIndex) * 2;
+
+        // Base irregular
+        if (dist > 6 + spikes) return null;
+
+        // Centro caliente
+        if (dist < 2.5) return palette.highlight;
+
+        // Ojos locos
+        if ((x === 5 || x === 10) && y === 6) {
+            // Parpadeo aleatorio
+            if (Math.random() > 0.9) return palette.highlight;
+            return palette.eye;
+        }
+
+        // Cuerpo agrietado
+        if ((x + y + frameIndex) % 3 === 0) return palette.secondary;
+
+        return palette.primary;
+    }
+
+    _generateEyePixel(x, y, dist, palette, breathe, animType) {
+        // CENTINELA: Pirámide con ojo flotante
+
+        // Forma triangular (Pirámide)
+        const triY = y + (Math.sin(breathe) * 1); // Hover effect
+        if (triY < 2) return null; // Top invisible
+
+        const widthAtY = (triY - 2) * 0.9;
+        if (Math.abs(x - 7.5) > widthAtY) return null;
+
+        // El gran ojo
+        const eyeDist = Math.sqrt((x - 7.5) ** 2 + (triY - 8) ** 2);
+        if (triY > 5 && triY < 11 && eyeDist < 3.5) {
+            if (eyeDist < 1.0) return palette.eye; // Pupila
+            if (eyeDist < 2.5) return palette.highlight; // Esclerótica
+            return palette.secondary; // Borde del ojo
+        }
+
+        // Cuerpo base
+        if (triY > 12) return palette.secondary; // Base oscura
+
+        // Rayas tecnológicas
+        if (Math.floor(triY) % 3 === 0) return palette.highlight;
+
+        return palette.primary;
+    }
+
+    _generateGlitchPixel(x, y, palette, frameIndex) {
+        // LA MATRIZ: Cuadrado corrupto cambiante
+
+        // Desplazamiento aleatorio de filas (glitch effect)
+        let shiftedX = x;
+        if (Math.random() < 0.1) shiftedX += Math.floor(Math.random() * 4 - 2);
+
+        if (shiftedX < 2 || shiftedX > 13 || y < 2 || y > 13) return null;
+
+        // Ruido digital
+        const noise = (shiftedX * y * frameIndex) % 7;
+
+        if (noise === 0) return null; // Pixel muerto (transparente)
+
+        // Núcleo inestable
+        if (x > 5 && x < 10 && y > 5 && y < 10) {
+            const coreNoise = Math.random();
+            if (coreNoise > 0.8) return palette.highlight;
+            if (coreNoise > 0.5) return palette.eye;
+        }
+
+        // Marco corrupto
+        if (x === 2 || x === 13 || y === 2 || y === 13) {
+            if (frameIndex % 2 === 0) return palette.highlight;
+            return palette.secondary;
+        }
+
+        if (noise < 3) return palette.secondary;
         return palette.primary;
     }
 

@@ -152,6 +152,78 @@ export const ENEMY_TYPES = {
 
         animationSpeed: 0.1,
         isBoss: true
+    },
+    MINION_EXPLOSIVE: {
+        id: 'MINION_EXPLOSIVE',
+        name: 'Chispa',
+        description: 'Inestable. Explota al morir.',
+
+        palette: {
+            primary: { r: 255, g: 100, b: 0 },     // Orange
+            secondary: { r: 200, g: 50, b: 0 },    // Dark Orange
+            highlight: { r: 255, g: 255, b: 100 }, // Yellow
+            eye: { r: 50, g: 0, b: 0 }             // Dark Red
+        },
+        shape: 'jagged',
+
+        numberCount: { min: 2, max: 2 },
+        numberRange: { min: 1, max: 10 },
+        moveFrequency: 1,
+
+        speed: 1.2,
+        aggroRange: 8,
+        special: 'explode_on_death', // Lógica en GameController
+
+        animationSpeed: 0.1
+    },
+
+    CAPTAIN_RANGED: {
+        id: 'CAPTAIN_RANGED',
+        name: 'Centinela',
+        description: 'Vigila desde lejos. Disparos láser.',
+
+        palette: {
+            primary: { r: 0, g: 200, b: 255 },     // Cyan
+            secondary: { r: 0, g: 100, b: 150 },   // Dark Blue
+            highlight: { r: 200, g: 255, b: 255 }, // White Cyan
+            eye: { r: 255, g: 0, b: 50 }           // Red Laser Eye
+        },
+        shape: 'eye',
+
+        numberCount: { min: 4, max: 5 },
+        numberRange: { min: 5, max: 15 },
+        moveFrequency: 2,
+
+        speed: 0.6,
+        aggroRange: 8,
+        special: 'laser_beam', // Lógica en EnemySystem (Ranged Attack)
+
+        animationSpeed: 0.2
+    },
+
+    BOSS_SUMMONER: {
+        id: 'BOSS_SUMMONER',
+        name: 'La Matriz',
+        description: 'BOSS - Invoca errores y manipula el espacio.',
+
+        palette: {
+            primary: { r: 100, g: 0, b: 100 },     // Deep Purple
+            secondary: { r: 50, g: 0, b: 50 },     // Dark Purple
+            highlight: { r: 255, g: 0, b: 255 },   // Magenta Neon
+            eye: { r: 0, g: 255, b: 0 }            // Green Glitch
+        },
+        shape: 'glitch',
+
+        numberCount: { min: 8, max: 10 },
+        numberRange: { min: -20, max: 30 },
+        moveFrequency: 3,
+
+        speed: 0.3,
+        aggroRange: 12,
+        special: 'summon_and_warp', // Lógica en EnemySystem / GameController
+
+        animationSpeed: 0.08,
+        isBoss: true
     }
 };
 
