@@ -25,13 +25,13 @@ class MathSystem extends System {
             math.update(dt);
 
             // Actualizar timer
-            math.timeRemaining -= dt;
+            // TIMER REMOVED - Using LevelTimerSystem now
+            // math.timeRemaining -= dt;
 
-            // Tiempo agotado
-            if (math.timeRemaining <= 0) {
-                math.timeRemaining = math.timeLimit;
-                EventBus.emit('math:timeout');
-            }
+            // if (math.timeRemaining <= 0) {
+            //     math.timeRemaining = math.timeLimit;
+            //     EventBus.emit('math:timeout');
+            // }
         }
     }
 }

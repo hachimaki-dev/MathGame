@@ -150,7 +150,28 @@
     width: 100%;
     background: var(--neon-lime);
     box-shadow: 0 0 10px var(--neon-lime);
-    transition: width 0.1s linear;
+}
+
+/* LEVEL TIMER */
+.level-timer-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: rgba(0, 0, 0, 0.5);
+    padding: 5px 15px;
+    border-radius: 8px;
+    border: 1px solid var(--neon-lime);
+    margin-top: 10px;
+}
+
+.level-timer-text {
+    font-size: 24px;
+    color: var(--neon-lime);
+    text-shadow: 0 0 10px var(--neon-lime), 2px 2px 0 #000;
+    font-family: 'Courier New', monospace;
+    /* Monospaced for stable digits */
+    font-weight: bold;
+    letter-spacing: 2px;
 }
 
 /* MANGA IMPACT EQUATIONS - BOTTOM HORIZONTAL LAYOUT */

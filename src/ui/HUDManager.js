@@ -4,11 +4,12 @@ import SoundManager from '../audio/SoundManager.js';
 /* global gsap */
 
 export default class HUDManager {
-    constructor(entityManager, mathGameLogic, dialController, playerManager) {
+    constructor(entityManager, mathGameLogic, dialController, playerManager, levelTimerSystem) {
         this.entityManager = entityManager;
         this.mathGameLogic = mathGameLogic;
         this.dialController = dialController;
         this.playerManager = playerManager;
+        this.levelTimerSystem = levelTimerSystem;
 
         this.equationCardsUI = new EquationCardsUI('equations-container');
         this.lastTimerWarningThreshold = 30;
@@ -33,10 +34,9 @@ export default class HUDManager {
                     <span id="player-charge" class="value" style="font-size: 24px; font-weight: bold; color: #fff;">0</span>
                 </div>
 
-                <div class="timer-container">
-                    <div class="timer-bar">
-                        <div id="timer-fill"></div>
-                    </div>
+                <div class="level-timer-container">
+                    <span class="label">TIEMPO</span>
+                    <div id="level-timer-display" class="level-timer-text">00:00.000</div>
                 </div>
             </div>
             
@@ -106,7 +106,7 @@ export default class HUDManager {
         if (!math) return;
 
         // Timer
-        this._updateTimer(math);
+        this._updateLevelTimer();
 
         // Score
         const scoreEl = document.getElementById('score');
@@ -135,9 +135,10 @@ export default class HUDManager {
         // Vignette
         const vignette = document.getElementById('vignette-overlay');
         if (vignette) {
-            const lowTime = math.timeRemaining <= 10.0;
-            vignette.classList.toggle('active', lowTime);
-            if (lowTime) vignette.style.background = 'radial-gradient(circle, transparent 40%, rgba(255, 0, 85, 0.5) 100%)';
+            // Deprecated logic
+            // const lowTime = math.timeRemaining <= 10.0;
+            // vignette.classList.toggle('active', lowTime);
+            // if (lowTime) vignette.style.background = 'radial-gradient(circle, transparent 40%, rgba(255, 0, 85, 0.5) 100%)';
         }
 
         // Equation Cards
@@ -153,18 +154,11 @@ export default class HUDManager {
         this.update();
     }
 
-    _updateTimer(math) {
-        const timerFill = document.getElementById('timer-fill');
-        if (timerFill) {
-            const percent = (math.timeRemaining / math.timeLimit) * 100;
-            timerFill.style.width = percent + '%';
-            if (percent < 20) {
-                timerFill.style.boxShadow = '0 0 15px var(--neon-pink)';
-                timerFill.style.background = 'var(--neon-pink)';
-            } else {
-                timerFill.style.boxShadow = '0 0 10px var(--neon-lime)';
-                timerFill.style.background = 'var(--neon-lime)';
-            }
+    _updateLevelTimer() {
+        if (!this.levelTimerSystem) return;
+        const timerText = document.getElementById('level-timer-display');
+        if (timerText) {
+            timerText.textContent = this.levelTimerSystem.getTimeFormatted();
         }
     }
 

@@ -15,6 +15,7 @@ import DifficultyManager from './DifficultyManager.js';
 import { MAP_TYPES } from './MapTypeConfig.js';
 import TeleportSystem from '../animation/TeleportSystem.js';
 import StompAttackSystem from '../animation/StompAttackSystem.js';
+import LevelTimerSystem from '../systems/LevelTimerSystem.js';
 import BlockSelectSystem from '../systems/BlockSelectSystem.js';
 import HUDManager from '../ui/HUDManager.js';
 import RadialDialController from '../ui/RadialDialController.js';
@@ -66,6 +67,8 @@ export default class GameController {
         this.mathGameLogic = new MathGameLogic(this.entityManager);
         this.teleportSystem = new TeleportSystem(this.entityManager);
         this.stompAttackSystem = new StompAttackSystem(this.entityManager);
+        this.stompAttackSystem = new StompAttackSystem(this.entityManager);
+        this.levelTimerSystem = new LevelTimerSystem(this.entityManager);
         this.difficultyManager = new DifficultyManager();
         this.missionManager = new MissionManager(this.entityManager);
 
@@ -75,7 +78,7 @@ export default class GameController {
 
         // UI
         this.dialController = new RadialDialController(this.mathGameLogic);
-        this.hudManager = new HUDManager(this.entityManager, this.mathGameLogic, this.dialController, this.playerManager);
+        this.hudManager = new HUDManager(this.entityManager, this.mathGameLogic, this.dialController, this.playerManager, this.levelTimerSystem);
 
         // Renderers
         this.dungeonRenderer = new DungeonRenderer(this.entityManager, this.dungeonManager, this.isoRenderSystem, this.testEngine);
@@ -191,6 +194,10 @@ export default class GameController {
             this.entityManager.destroyEntity(camTargetId);
         }
         this.isoRenderSystem.setFollowTarget(playerId, false);
+
+        // START TIMER HERE
+        this.levelTimerSystem.start();
+
         await this._wait(500);
     }
 
@@ -223,6 +230,8 @@ export default class GameController {
             this.testEngine.update(dt);
             this.teleportSystem.update(dt, this.playerManager.getPlayerId());
             this.stompAttackSystem.update(dt);
+            this.stompAttackSystem.update(dt);
+            this.levelTimerSystem.update(dt);
             this.enemyRenderer.update(dt);
         });
 
