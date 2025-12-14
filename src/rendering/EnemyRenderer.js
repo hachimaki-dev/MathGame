@@ -5,7 +5,7 @@ import { ISO_CONFIG, toScreen } from '../rendering/IsoRenderer.js';
 export default class EnemyRenderer extends System {
     constructor(entityManager, canvasManager, isoRenderSystem) {
         super(entityManager);
-        this.requiredComponents = ['EnemyComponent', 'IsoPositionComponent'];
+        this.requiredComponents = ['EnemyComponent', 'IsoPosition'];
         this.priority = 100; // Render should be last
 
         this.canvas = canvasManager.canvas;
@@ -49,9 +49,9 @@ export default class EnemyRenderer extends System {
         // Z-Sorting logic (simplified, ideally should be global)
         const enemies = this.entityManager.query(...this.requiredComponents);
         enemies.sort((a, b) => {
-            const posA = this.entityManager.getComponent(a, 'IsoPositionComponent');
-            const posB = this.entityManager.getComponent(b, 'IsoPositionComponent');
-            return (posA.x + posA.y) - (posB.x + posB.y);
+            const posA = this.entityManager.getComponent(a, 'IsoPosition');
+            const posB = this.entityManager.getComponent(b, 'IsoPosition');
+            return (posA.gridX + posA.gridY) - (posB.gridX + posB.gridY);
         });
 
         if (enemies.length === 0) {
@@ -59,7 +59,7 @@ export default class EnemyRenderer extends System {
         }
 
         enemies.forEach(id => {
-            const pos = this.entityManager.getComponent(id, 'IsoPositionComponent');
+            const pos = this.entityManager.getComponent(id, 'IsoPosition');
             const enemy = this.entityManager.getComponent(id, 'EnemyComponent');
             const combat = this.entityManager.getComponent(id, 'CombatComponent');
 
@@ -75,7 +75,7 @@ export default class EnemyRenderer extends System {
     drawEnemy(pos, enemy) {
         // Use shared projection to align with map
         // Fix: Use isoRenderSystem.gridToScreen to match map coordinates exactly (avoiding double Origin offset)
-        const coords = this.isoRenderSystem.gridToScreen(pos.x, pos.y, pos.z || 0);
+        const coords = this.isoRenderSystem.gridToScreen(pos.gridX, pos.gridY, pos.gridZ || 0);
         const screenX = coords.x + this.isoRenderSystem.cameraX;
         const screenY = coords.y + this.isoRenderSystem.cameraY;
 

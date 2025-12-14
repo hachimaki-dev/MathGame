@@ -4,7 +4,7 @@ import EventBus from '../core/EventBus.js';
 export default class EnemySystem extends System {
     constructor(entityManager) {
         super(entityManager);
-        this.requiredComponents = ['EnemyComponent', 'IsoPositionComponent'];
+        this.requiredComponents = ['EnemyComponent', 'IsoPosition'];
         this.priority = 10; // Logic priority
 
         this.playerEntity = null; // ID jugador
@@ -31,23 +31,23 @@ export default class EnemySystem extends System {
     handleWrongAnswer() {
         // Mover enemigos hacia el jugador
         if (!this.playerEntity) return;
-        const playerPos = this.entityManager.getComponent(this.playerEntity, 'IsoPositionComponent');
+        const playerPos = this.entityManager.getComponent(this.playerEntity, 'IsoPosition');
         if (!playerPos) return;
 
         const enemies = this.entityManager.query(...this.requiredComponents);
 
         enemies.forEach(entityId => {
-            const enemyPos = this.entityManager.getComponent(entityId, 'IsoPositionComponent');
+            const enemyPos = this.entityManager.getComponent(entityId, 'IsoPosition');
             const enemyComp = this.entityManager.getComponent(entityId, 'EnemyComponent');
 
             // IA Simple: Perseguir en eje con mayor distancia
             // Evitar colisiones entre enemigos sería ideal, pero MVP permite superposición o check simple
 
-            const dx = playerPos.x - enemyPos.x;
-            const dy = playerPos.y - enemyPos.y;
+            const dx = playerPos.gridX - enemyPos.gridX;
+            const dy = playerPos.gridY - enemyPos.gridY;
 
-            let nextX = enemyPos.x;
-            let nextY = enemyPos.y;
+            let nextX = enemyPos.gridX;
+            let nextY = enemyPos.gridY;
 
             // Priorizar el eje más lejano
             if (Math.abs(dx) > Math.abs(dy)) {
@@ -58,19 +58,19 @@ export default class EnemySystem extends System {
 
             // TODO: Verificar si la casilla destino es válida (no es pared, no es otro enemigo)
             // Por ahora asumimos movimiento libre en el grid
-            enemyPos.x = nextX;
-            enemyPos.y = nextY;
+            enemyPos.gridX = nextX;
+            enemyPos.gridY = nextY;
 
             // Actualizar facing
-            if (nextX > enemyPos.x) enemyComp.facing = 'RIGHT'; // Isometric Right (down-right screen)
-            if (nextX < enemyPos.x) enemyComp.facing = 'LEFT';
-            if (nextY > enemyPos.y) enemyComp.facing = 'DOWN'; // Isometric Down (down-left screen) ?? 
+            if (nextX > enemyPos.gridX) enemyComp.facing = 'RIGHT'; // Isometric Right (down-right screen)
+            if (nextX < enemyPos.gridX) enemyComp.facing = 'LEFT';
+            if (nextY > enemyPos.gridY) enemyComp.facing = 'DOWN'; // Isometric Down (down-left screen) ?? 
             // Nota: El sistema isómetrico de "Facing" depende de tu convención, ajustaremos visualmente luego.
         });
     }
 
     checkCombatState(enemies) {
-        const playerPos = this.entityManager.getComponent(this.playerEntity, 'IsoPositionComponent');
+        const playerPos = this.entityManager.getComponent(this.playerEntity, 'IsoPosition');
         // Necesitamos saber hacia donde mira el jugador también
         // Asumo que existe algún componente o estado en Player/Input que dice el 'lastFacing'
         // Si no, tendremos que inferirlo o guardar 'lastMoveDirection'
@@ -79,12 +79,12 @@ export default class EnemySystem extends System {
         // Por ahora, distancia <= 1 activa combate simple
 
         enemies.forEach(entityId => {
-            const enemyPos = this.entityManager.getComponent(entityId, 'IsoPositionComponent');
+            const enemyPos = this.entityManager.getComponent(entityId, 'IsoPosition');
             const combatComp = this.entityManager.getComponent(entityId, 'CombatComponent');
 
             if (!combatComp) return;
 
-            const dist = Math.abs(playerPos.x - enemyPos.x) + Math.abs(playerPos.y - enemyPos.y);
+            const dist = Math.abs(playerPos.gridX - enemyPos.gridX) + Math.abs(playerPos.gridY - enemyPos.gridY);
 
             if (dist === 1) {
                 // Adyacente.
