@@ -1,12 +1,13 @@
 /**
  * MathComponent - Sistema de múltiples ecuaciones
  * 
- * 3 ecuaciones activas, resultados flotantes.
+ * Usa el nuevo ArithmeticGenerator para aritmética de enteros progresiva.
  * Flujo: seleccionar ecuación → seleccionar resultado → teleport.
  */
 
 import Component from '../ecs/Component.js';
-import EquationGenerator from '../game/EquationGenerator.js';
+import ArithmeticGenerator from '../game/ArithmeticGenerator.js';
+import { getLevelConfig } from '../data/ArithmeticWorld.js';
 
 class MathComponent extends Component {
     static type = 'Math';
@@ -14,8 +15,11 @@ class MathComponent extends Component {
     constructor() {
         super();
 
-        // Generator instance
-        this.generator = new EquationGenerator();
+        // Generator instance (new arithmetic-focused generator)
+        this.generator = new ArithmeticGenerator();
+
+        // Current level tracking
+        this.currentLevel = 1;
 
         // List of equations (dynamic size)
         this.equations = [];
@@ -52,15 +56,8 @@ class MathComponent extends Component {
         this.comboTimer = 0;
         this.comboTimeLimit = 5.0; // Segundos para mantener el combo
 
-        // Difficulty configuration
-        this.difficultyConfig = {
-            operandMin: 0,
-            operandMax: 9,
-            resultMin: 0,
-            resultMax: 9,
-            operators: ['+', '-'],
-            allowNegativeResults: false
-        };
+        // Difficulty configuration (now driven by ArithmeticWorld levels)
+        this.difficultyConfig = getLevelConfig(1);
     }
 
     /**
@@ -88,6 +85,20 @@ class MathComponent extends Component {
     /**
      * Sets the difficulty configuration for equation generation
      * @param {Object} config - Difficulty config from DifficultyManager
+     */
+    /**
+     * Sets the current level and loads its configuration
+     * @param {number} levelId - Level ID from ArithmeticWorld
+     */
+    setLevel(levelId) {
+        this.currentLevel = levelId;
+        this.difficultyConfig = getLevelConfig(levelId);
+        console.log(`📊 MathComponent level set to ${levelId}:`, this.difficultyConfig.name);
+    }
+
+    /**
+     * Sets the difficulty configuration directly (legacy support)
+     * @param {Object} config - Difficulty config
      */
     setDifficultyConfig(config) {
         this.difficultyConfig = { ...this.difficultyConfig, ...config };

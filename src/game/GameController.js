@@ -36,6 +36,8 @@ import EnemyRenderer from '../rendering/EnemyRenderer.js';
 import FinishTileRenderer from '../rendering/FinishTileRenderer.js';
 import LevelCompleteModal from '../ui/LevelCompleteModal.js';
 import BossSpawnerUI from '../ui/BossSpawnerUI.js';
+import LevelSelectorUI from '../ui/LevelSelectorUI.js';
+import { getLevelConfig } from '../data/ArithmeticWorld.js';
 
 
 
@@ -109,6 +111,12 @@ export default class GameController {
         // Initialize UI
         this.bossSpawnerUI = new BossSpawnerUI(this);
         this.inventoryUI = new InventoryUI(this);
+
+        // Level Selector (Arithmetic World)
+        this.levelSelectorUI = new LevelSelectorUI();
+        this.levelSelectorUI.setOnLevelSelect((levelId) => this.startLevel(levelId));
+        this.currentArithmeticLevel = 1;
+        this.maxUnlockedLevel = 1;
 
         // Bomb System
         this.bombSystem = new BombSystem(this.entityManager);

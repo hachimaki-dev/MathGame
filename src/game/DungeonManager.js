@@ -2,8 +2,9 @@ import IsoPositionComponent from '../components/IsoPositionComponent.js';
 import NumberBlockComponent from '../components/NumberBlockComponent.js';
 import DungeonGenerator from '../systems/DungeonGenerator.js';
 import { MAP_TYPES } from './MapTypeConfig.js';
-import { STATIC_ROOMS } from '../data/StaticRooms.js'; // Import registry
+import { STATIC_ROOMS } from '../data/StaticRooms.js';
 import FinishTileComponent from '../components/FinishTileComponent.js';
+import { getLevelConfig } from '../data/ArithmeticWorld.js';
 
 export default class DungeonManager {
     constructor(entityManager) {
@@ -11,6 +12,13 @@ export default class DungeonManager {
         this.dungeonGenerator = new DungeonGenerator(25, 25);
         this.dungeonData = null;
         this.currentMapType = MAP_TYPES.BASIC_CAVE;
+
+        // Level-based tile configuration
+        this.levelConfig = null;
+        this.minNumber = 0;
+        this.maxNumber = 9;
+        this.allowNegativeTiles = false;
+        this.negativeRatio = 0.3;
     }
 
     generate(mapType = null, size = null, staticRoomId = null) {
@@ -114,13 +122,37 @@ export default class DungeonManager {
     }
 
     /**
-     * Helper to get random number based on current configuration
+     * Helper to get random number based on current level configuration
+     * Supports negative numbers when level allows
      */
     _getRandomNumber() {
-        // Defaults to 0-9 if no config set
         const min = this.minNumber ?? 0;
         const max = this.maxNumber ?? 9;
-        return Math.floor(Math.random() * (max - min + 1)) + min;
+
+        // Check if we should generate negative number
+        if (this.allowNegativeTiles && Math.random() < this.negativeRatio) {
+            // Generate negative: -(1 to |min|)
+            const negMax = Math.abs(min);
+            return -(Math.floor(Math.random() * negMax) + 1);
+        }
+
+        // Generate positive: 0 to max
+        const posMax = Math.max(0, max);
+        return Math.floor(Math.random() * (posMax + 1));
+    }
+
+    /**
+     * Set the level configuration for tile generation
+     * @param {number} levelId - Level ID from ArithmeticWorld
+     */
+    setLevelConfig(levelId) {
+        this.levelConfig = getLevelConfig(levelId);
+        this.minNumber = this.levelConfig.resultMin ?? 0;
+        this.maxNumber = this.levelConfig.resultMax ?? 9;
+        this.allowNegativeTiles = this.levelConfig.allowNegativeTiles ?? false;
+        this.negativeRatio = this.levelConfig.negativeRatio ?? 0.3;
+
+        console.log(`🎲 DungeonManager level config set: [${this.minNumber}, ${this.maxNumber}], negatives: ${this.allowNegativeTiles}`);
     }
 
     /**
@@ -140,6 +172,47 @@ export default class DungeonManager {
             }
         }
         console.log(`🎲 Regenerated tiles with range [${min}, ${max}]`);
+    }
+
+    /**
+     * Ensures at least one tile near player has each of the target results
+     * Used to guarantee solvable equations
+     * @param {Object} playerPos - Player IsoPosition component
+     * @param {number[]} targetResults - Array of result values needed
+     * @param {number} radius - Max distance from player
+     */
+    ensureValidTilesNearPlayer(playerPos, targetResults, radius = 5) {
+        if (!playerPos) return;
+
+        const blocks = this.entityManager.query('NumberBlock', 'IsoPosition');
+        const nearbyBlocks = [];
+
+        // Find blocks within radius
+        for (const blockId of blocks) {
+            const blockPos = this.entityManager.getComponent(blockId, 'IsoPosition');
+            const numberBlock = this.entityManager.getComponent(blockId, 'NumberBlock');
+            if (!blockPos || !numberBlock) continue;
+
+            const dx = blockPos.gridX - playerPos.gridX;
+            const dy = blockPos.gridY - playerPos.gridY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist > 0 && dist <= radius) {
+                nearbyBlocks.push({ blockId, numberBlock, dist });
+            }
+        }
+
+        // Ensure each target result exists nearby (prioritize closest blocks)
+        nearbyBlocks.sort((a, b) => a.dist - b.dist);
+
+        for (let i = 0; i < targetResults.length && i < nearbyBlocks.length; i++) {
+            const target = targetResults[i];
+            // Check if target already exists nearby
+            const exists = nearbyBlocks.some(b => b.numberBlock.number === target);
+            if (!exists && nearbyBlocks[i]) {
+                nearbyBlocks[i].numberBlock.number = target;
+            }
+        }
     }
 
     getDungeonData() {
