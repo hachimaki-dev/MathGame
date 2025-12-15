@@ -65,21 +65,31 @@ export default class EnemySystem extends System {
         return t * (2 - t);
     }
 
+    setIsoRenderSystem(isoRenderSystem) {
+        this.isoRenderSystem = isoRenderSystem;
+    }
+
     // === TURN BASED LOGIC ===
-    // Called by GameController after Player Action (Move/Eat or Attack)
-    doTurn() {
+    async doTurn(isCinematic = false) {
         if (!this.playerEntity) return;
         const playerPos = this.entityManager.getComponent(this.playerEntity, 'IsoPosition');
         if (!playerPos) return;
 
-        // console.log("🔄 Enemy Turn Start");
-
         const enemies = this.entityManager.query(...this.requiredComponents);
 
-        enemies.forEach(entityId => {
+        if (isCinematic) {
+            console.log("🎬 Starting Cinematic Enemy Turn...");
+            if (this.isoRenderSystem) {
+                // Remove focus from player temporarily
+                this.isoRenderSystem.setFollowTarget(null);
+            }
+        }
+
+        // Processing function for a single enemy
+        const processEnemy = async (entityId) => {
             const enemyPos = this.entityManager.getComponent(entityId, 'IsoPosition');
             const enemyComp = this.entityManager.getComponent(entityId, 'EnemyComponent');
-            const combatComp = this.entityManager.getComponent(entityId, 'CombatComponent');
+            const combatComp = this.entityManager.getComponent(entityId, 'CombatComponent'); // Might be null for some?
 
             if (!enemyComp.isAwake) {
                 // Check Aggro
@@ -87,99 +97,133 @@ export default class EnemySystem extends System {
                 if (dist <= enemyComp.aggroRange) {
                     this.wakeUpEnemy(entityId, enemyComp);
                 }
-                return; // Sleep this turn
+                return;
             }
 
-            // === LOGICA DE TURNO ===
-            // 1. Check Range to Player
+            // Cinematic Focus
+            if (isCinematic && this.isoRenderSystem) {
+                this.isoRenderSystem.setFollowTarget(entityId, false); // Snap or smooth? False usually implies direct snap or new target
+                await this._wait(600); // Focus delay
+            }
+
+            // Logic
             const dx = playerPos.gridX - enemyPos.gridX;
             const dy = playerPos.gridY - enemyPos.gridY;
             const dist = Math.abs(dx) + Math.abs(dy);
 
             // SPECIAL MECHANICS
-            // A. CENTINELA (Laser Beam)
             if (enemyComp.variant && enemyComp.variant.special === 'laser_beam') {
-                // Check Orthogonal Line of Sight
                 const isAlignedX = playerPos.gridX === enemyPos.gridX;
                 const isAlignedY = playerPos.gridY === enemyPos.gridY;
 
-                // Dispara si está alineado y a menos de aggroRange
+                if (combatComp.isAiming) {
+                    this._fireLaser(entityId, enemyPos, combatComp.aimTarget, combatComp);
+                    combatComp.isAiming = false;
+                    combatComp.aimTarget = null;
+                    if (isCinematic) await this._wait(600);
+                    return;
+                }
+
                 if ((isAlignedX || isAlignedY) && dist <= enemyComp.aggroRange && dist > 1) {
-                    this._fireLaser(entityId, enemyPos, playerPos, combatComp);
-                    return; // Consumes turn
+                    combatComp.isAiming = true;
+                    combatComp.aimTarget = { x: playerPos.gridX, y: playerPos.gridY };
+                    console.log(`👁️ Sniper Aiming at ${playerPos.gridX},${playerPos.gridY}`);
+                    VisualEffects.showToast("⚡ CHARGING LASER!", "warning");
+                    EventBus.emit('effect:laser_aim', {
+                        x1: enemyPos.gridX, y1: enemyPos.gridY,
+                        x2: playerPos.gridX, y2: playerPos.gridY
+                    });
+                    if (isCinematic) await this._wait(500);
+                    return;
                 }
             }
 
-            // B. BOSS SUMMONER (Teleport/Summon)
             if (enemyComp.variant && enemyComp.variant.isBoss) {
-                // BOSS LOGIC
                 if (Math.random() < 0.3) {
-                    // 30% chance to do special boss action
                     if (enemyComp.variant.special === 'summon_and_warp') {
                         EventBus.emit('boss:action', { type: 'summon', bossId: entityId });
+                        if (isCinematic) await this._wait(500);
                         return;
                     }
                 }
             }
 
-            // C. VOID DEVOURER (Void Trail)
             if (enemyComp.variant && enemyComp.variant.special === 'void_trail') {
-                // Leave void tile at current position before moving
                 EventBus.emit('boss:action', { type: 'void_trail', x: enemyPos.gridX, y: enemyPos.gridY });
             }
 
-            // 2. Attack or Move
-            const weaponRange = 1.5;
-            let forceAttack = false;
+            // D. MINION EXPLOSIVE (Plant Bomb)
+            if (enemyComp.variant && enemyComp.variant.id === 'MINION_EXPLOSIVE') {
+                if (dist <= 3 && Math.random() < 0.4) {
+                    EventBus.emit('enemy:action', { type: 'plant_bomb', x: enemyPos.gridX, y: enemyPos.gridY, ownerId: entityId });
+                    VisualEffects.showToast("BOMB PLANTED!", "warning");
+                    if (isCinematic) await this._wait(400);
+                    return;
+                }
+            }
 
-            // HYDRA AOE CHECK
+            // Attack or Move
+            const weaponRange = 1.5;
+
             if (enemyComp.variant && enemyComp.variant.special === 'aoe_attack' && dist <= 2.5) {
                 this._performAttack(entityId, enemyComp, combatComp, 'aoe');
+                if (isCinematic) await this._wait(400);
                 return;
             }
 
             if (dist <= weaponRange) {
-                // === ATTACK ===
                 this._performAttack(entityId, enemyComp, combatComp, 'normal');
+                if (isCinematic) await this._wait(400);
             } else {
-                // === MOVE ===
-                // Simple AI: Move towards player
-
-                // Do not move if already moving (visual safety)
+                // Move
                 if (enemyComp.isMoving) {
-                    // Assume visual lag, but logic continues.
-                }
+                    // skip 
+                } else {
+                    let nextX = enemyPos.gridX;
+                    let nextY = enemyPos.gridY;
 
-                let nextX = enemyPos.gridX;
-                let nextY = enemyPos.gridY;
+                    if (Math.abs(dx) > Math.abs(dy)) {
+                        nextX += Math.sign(dx);
+                    } else if (Math.abs(dy) > 0) {
+                        nextY += Math.sign(dy);
+                    }
 
-                // Simple pathfinding (Manhattan greedy)
-                if (Math.abs(dx) > Math.abs(dy)) {
-                    nextX += Math.sign(dx);
-                } else if (Math.abs(dy) > 0) {
-                    nextY += Math.sign(dy);
-                }
+                    if (nextX === playerPos.gridX && nextY === playerPos.gridY) return;
 
-                // Avoid standing on Player (should be caught by Attack check above, but safe check)
-                if (nextX === playerPos.gridX && nextY === playerPos.gridY) return;
+                    if (enemyComp.variant && enemyComp.variant.special === 'wall_break') {
+                        EventBus.emit('enemy:attempt_move', { entityId, x: nextX, y: nextY, canBreakWalls: true });
+                    }
 
-                // JUGGERNAUT WALL BREAK
-                if (enemyComp.variant && enemyComp.variant.special === 'wall_break') {
-                    EventBus.emit('enemy:attempt_move', {
-                        entityId, x: nextX, y: nextY,
-                        canBreakWalls: true
-                    });
-                    // Assume handled or allow standard move try below
-                }
-
-                // Check collisions or walls done by moveEnemy logic implicitly/explicitly? 
-                // moveEnemy is visual, assumes valid. We should check emptiness here but keeping simple for MVP logic.
-
-                if (nextX !== enemyPos.gridX || nextY !== enemyPos.gridY) {
-                    this.moveEnemy(entityId, enemyPos, enemyComp, nextX, nextY);
+                    if (nextX !== enemyPos.gridX || nextY !== enemyPos.gridY) {
+                        this.moveEnemy(entityId, enemyPos, enemyComp, nextX, nextY);
+                        if (isCinematic) await this._wait(enemyComp.moveDuration * 1000 + 100);
+                    }
                 }
             }
-        });
+        };
+
+        if (isCinematic) {
+            // Sequential Turn
+            // Filter only awake enemies? Or all? Usually only awake act.
+            // But if we want to show 'waking up', we might iterate all.
+            // Optimized: Iterate all, but sleep is fast.
+            for (const entityId of enemies) {
+                await processEnemy(entityId);
+            }
+            // Restore Camera
+            if (this.isoRenderSystem) {
+                this.isoRenderSystem.setFollowTarget(this.playerEntity, false);
+            }
+        } else {
+            // Parallel Turn (Standard)
+            enemies.forEach(entityId => {
+                processEnemy(entityId); // Fire and forget (it returns promise but we don't await)
+            });
+        }
+    }
+
+    _wait(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
     }
 
     _performAttack(entityId, enemyComp, combatComp, type) {

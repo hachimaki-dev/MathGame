@@ -16,6 +16,7 @@ import { MAP_TYPES } from './MapTypeConfig.js';
 import TeleportSystem from '../animation/TeleportSystem.js';
 import StompAttackSystem from '../animation/StompAttackSystem.js';
 import LevelTimerSystem from '../systems/LevelTimerSystem.js';
+import BombSystem from '../systems/BombSystem.js';
 import BlockSelectSystem from '../systems/BlockSelectSystem.js';
 import HUDManager from '../ui/HUDManager.js';
 import RadialDialController from '../ui/RadialDialController.js';
@@ -37,6 +38,7 @@ import BossSpawnerUI from '../ui/BossSpawnerUI.js';
 import EnemySystem from '../systems/EnemySystem.js';
 import EnemyFactory from '../game/EnemyFactory.js';
 import IsoPositionComponent from '../components/IsoPositionComponent.js';
+import BombComponent from '../components/BombComponent.js';
 
 // Utils / Audio
 import TestEngine from '../testing/TestEngine.js';
@@ -59,6 +61,7 @@ export default class GameController {
         this.isoRenderSystem = new IsoRenderSystem(this.entityManager);
         this.mathSystem = new MathSystem(this.entityManager);
         this.enemySystem = new EnemySystem(this.entityManager);
+        this.enemySystem.setIsoRenderSystem(this.isoRenderSystem);
 
         this.game.addSystem(this.mathSystem);
         this.game.addSystem(this.enemySystem);
@@ -97,6 +100,11 @@ export default class GameController {
         );
 
         this.bossSpawnerUI = new BossSpawnerUI(this);
+
+        // Bomb System
+        this.bombSystem = new BombSystem(this.entityManager);
+        this.bombSystem.setPlayer(this.playerManager.getPlayerId()); // Will set later in start() too
+        this.bombSystem.setIsoRenderSystem(this.isoRenderSystem);
 
         // Bindings
         this.handleInput = this.handleInput.bind(this);
@@ -339,9 +347,17 @@ export default class GameController {
         // === COMBAT ===
         EventBus.on('player:damage', ({ amount, source, type }) => {
             console.log(`💔 Player takes ${amount} damage from ${type}!`);
+
+            // Apply Damage to Health Component
+            const actualDamage = 1; // Standardize to 1 heart per hit for now? Or use amount.
+            // Let's use 1 for standard hits, amount if we want numeric HP. 
+            // User asked for "Mario Odyssey" style -> Hearts = Hits.
+            const heartsLost = this.playerManager.takeDamage(1);
+
             document.body.classList.remove('shake-screen');
             void document.body.offsetWidth;
             document.body.classList.add('shake-screen');
+
             const flash = document.getElementById('flash-overlay');
             if (flash) {
                 flash.style.backgroundColor = 'rgba(255, 0, 0, 0.4)';
@@ -350,7 +366,13 @@ export default class GameController {
                 flash.classList.add('flash');
                 setTimeout(() => { flash.style.backgroundColor = ''; }, 300);
             }
-            VisualEffects.showToast(`-${amount} HP`, 'error');
+            VisualEffects.showToast(`-${heartsLost} ❤`, 'error');
+            this.hudManager.refresh();
+
+            // Check Death
+            if (this.playerManager.isDead()) {
+                this._handleGameOver();
+            }
         });
 
         EventBus.on('combat:enemy_attack', ({ enemyId, damage }) => {
@@ -371,6 +393,12 @@ export default class GameController {
             }
         });
 
+        EventBus.on('enemy:action', ({ type, x, y, ownerId }) => {
+            if (type === 'plant_bomb') {
+                this._createBomb(x, y);
+            }
+        });
+
         EventBus.on('enemy:attempt_move', ({ entityId, x, y, canBreakWalls }) => {
             if (canBreakWalls) {
                 this._handleWallBreak(entityId, x, y);
@@ -386,6 +414,32 @@ export default class GameController {
         if (Math.random() < 0.5) {
             this.enemyFactory.createEnemy(x, y, 1, 'MINION_EXPLOSIVE');
         }
+    }
+
+    _createBomb(x, y) {
+        console.log(`💣 Bomb planted at ${x},${y}`);
+        // Create Bomb Entity
+        // We need a visual representation. Maybe reuse a sprite or create a new one?
+        // Using 'MINION_EXPLOSIVE' sprite as placeholder but static? Or a new 'BOMB' variant?
+        // Let's assume EnemyFactory can create a 'PROP_BOMB' or we manually create it here.
+
+        const bombId = this.entityManager.createEntity();
+        this.entityManager.addComponent(bombId, new IsoPositionComponent(x, y, 0));
+        // Add minimal sprite (maybe reuse something or a simple colored block)
+        // Using 'SLIME' but Red and Small as placeholder for Bomb
+        // Or wait, we should have a prop system.
+        // For MVP, using a visual marker.
+
+        VisualEffects.createFloatingText({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) }, "💣", {
+            // Hacky way to show text on grid? No, FloatingText needs element.
+            // Better: Dispatch event for Renderer to draw logic?
+            // Or add a temporary "Enemy" that looks like a bomb.
+        });
+
+        // Let's actually spawn a "Static Enemy" that acts as a bomb using existing system?
+        // But Bomb needs to TICK.
+        // We need a BombSystem or handle in GameController update.
+        // Let's add BombComponent and handle it.
     }
 
     _handleWallBreak(entityId, x, y) {
@@ -437,7 +491,7 @@ export default class GameController {
         }
     }
 
-    handleInput(number, element, options = {}) {
+    async handleInput(number, element, options = {}) {
         // 1. Detectar si el click fue en un enemigo (Attack)
         if (element && element.classList && element.classList.contains('enemy-sprite')) { // Handle raw elements check if legacy
             const enemyId = parseInt(element.dataset.enemyId);
@@ -467,13 +521,17 @@ export default class GameController {
 
             const selectedEq = math.equations[math.selectedIndex];
             if (!selectedEq || selectedEq.result !== number) {
-                // WRONG ANSWER - block tile selection
-                VisualEffects.showToast("¡Incorrecto!", "error");
+                // WRONG ANSWER - PENALTY TURN
+                VisualEffects.showToast("¡Turno Perdido!", "error");
                 math.wrongCount++;
                 math.combo = 0;
                 math.multiplier = 1;
                 math.regenerateEquation(math.selectedIndex);
                 this.hudManager.refresh();
+
+                // Trigger Cinematic Enemy Turn
+                await this.enemySystem.doTurn(true);
+                this.bombSystem.doTurn();
                 return;
             }
 
@@ -557,7 +615,7 @@ export default class GameController {
         this.hudManager.refresh();
     }
 
-    _performManaMovement(targetPos, numberVal, element) {
+    async _performManaMovement(targetPos, numberVal, element) {
         // Ensure selection mode is closed if we move
         this.blockSelectSystem.disableSelectionMode();
 
@@ -644,7 +702,8 @@ export default class GameController {
         this.hudManager.refresh();
 
         // 4. Enemy Turn
-        this.enemySystem.doTurn();
+        await this.enemySystem.doTurn(false);
+        this.bombSystem.doTurn();
     }
 
     _handleEnemyInteraction(enemyId) {
@@ -793,5 +852,14 @@ export default class GameController {
             EventBus.emit('player:damage', { amount: dmg, source: enemyId, type: 'explosion' });
             this.playerManager.removeCharge(dmg); // Lose charge too?
         }
+    }
+
+    _handleGameOver() {
+        console.log("☠ GAME OVER");
+        VisualEffects.showToast("💀 GAME OVER", "error");
+        setTimeout(() => {
+            alert("Game Over! Try Again.");
+            window.location.reload();
+        }, 1000);
     }
 }

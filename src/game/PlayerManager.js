@@ -1,6 +1,7 @@
 import IsoPositionComponent from '../components/IsoPositionComponent.js';
 import SpriteComponent from '../components/SpriteComponent.js';
 import RangeComponent from '../components/RangeComponent.js';
+import PlayerHealthComponent from '../components/PlayerHealthComponent.js';
 
 // Player Sprite Definition
 const PLAYER_SPRITE = [
@@ -40,6 +41,9 @@ export default class PlayerManager {
             this.testEngine.getConfig('rangePattern')
         ));
 
+        // Health
+        this.entityManager.addComponent(this.playerId, new PlayerHealthComponent(3));
+
         // Reset Charge
         this.accumulatedCharge = 0;
 
@@ -58,6 +62,19 @@ export default class PlayerManager {
         const amount = this.accumulatedCharge;
         this.accumulatedCharge = 0;
         return amount;
+    }
+
+    takeDamage(amount) {
+        const health = this.entityManager.getComponent(this.playerId, 'PlayerHealth');
+        if (health) {
+            return health.takeDamage(amount);
+        }
+        return 0;
+    }
+
+    isDead() {
+        const health = this.entityManager.getComponent(this.playerId, 'PlayerHealth');
+        return health && health.currentHearts <= 0;
     }
 
     resetState(startPos) {
