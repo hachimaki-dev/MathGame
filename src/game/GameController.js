@@ -30,6 +30,7 @@ import RangeRenderer from '../rendering/RangeRenderer.js';
 import EnemyRenderer from '../rendering/EnemyRenderer.js';
 import FinishTileRenderer from '../rendering/FinishTileRenderer.js';
 import LevelCompleteModal from '../ui/LevelCompleteModal.js';
+import BossSpawnerUI from '../ui/BossSpawnerUI.js';
 
 
 
@@ -95,6 +96,8 @@ export default class GameController {
             () => this.restartLevel()
         );
 
+        this.bossSpawnerUI = new BossSpawnerUI(this);
+
         // Bindings
         this.handleInput = this.handleInput.bind(this);
 
@@ -124,7 +127,8 @@ export default class GameController {
         // Init Game World
         this.dungeonManager.generate(
             mapType,
-            config.mapSize ? { width: config.mapSize, height: config.mapSize } : null
+            config.mapSize ? { width: config.mapSize, height: config.mapSize } : null,
+            config.staticRoomId // New parameter from test config
         );
 
         const startPos = this.dungeonManager.getDungeonData().playerStart;
@@ -154,16 +158,59 @@ export default class GameController {
 
         this.game.start();
 
-        // Start Cinematic Spawn Sequence instead of immediate play
         this.startEnemySpawnSequence();
 
         this._exposeDebug();
+
+        // Check for UI Overlays in Static Room Config
+        if (config.staticRoomId) {
+            // We need to fetch the config again or access it from dungeonData?
+            // Accessing from STATIC_ROOMS directly is cleanest if we import it, 
+            // but easier to check dungeonData which we just populated?
+            // Actually currently dungeonData doesn't store the full config object, just what Generator returned.
+            // But generator passes through 'staticEntities'. 
+            // Let's import STATIC_ROOMS here or Pass 'config' prop through DungeonManager.
+            // Simplest: Check config.staticRoomId string.
+            if (config.staticRoomId === 'boss_test_arena') {
+                this.bossSpawnerUI.show();
+            }
+        }
+
         console.log('✅ Ready!');
     }
 
     async startEnemySpawnSequence() {
         console.log("🎬 Starting Enemy Spawn Sequence...");
         const dData = this.dungeonManager.getDungeonData();
+
+        // === STATIC ENTITY HANDLING ===
+        if (dData.staticEntities) {
+            console.log("Creating Static Entities...", dData.staticEntities);
+            for (const ent of dData.staticEntities) {
+                if (ent.type === 'enemy') {
+                    // Spawn Enemy
+                    // await this._wait(200); // Small delay for effect?
+                    this.enemyFactory.createEnemy(ent.x, ent.y, 1, ent.variant);
+                }
+                else if (ent.type === 'interactive' && ent.variant === 'finish_tile') {
+                    // Manually create finish tile if not handled by manager (Manager usually does procedural placement)
+                    const entityId = this.entityManager.createEntity();
+                    this.entityManager.addComponent(entityId, new IsoPositionComponent(ent.x, ent.y, 0));
+                    this.entityManager.addComponent(entityId, new FinishTileComponent());
+                }
+            }
+
+            // Should we skip procedural spawn?
+            // If static entities existed, assume we don't want random spawns unless specified?
+            // For now, if we have static enemies, we SKIP the random spawn sequence below.
+            const hasStaticEnemies = dData.staticEntities.some(e => e.type === 'enemy');
+
+            // Always start timer
+            this.levelTimerSystem.start();
+
+            if (hasStaticEnemies) return;
+        }
+
         const startPos = dData.playerStart;
         const walkable = [];
 

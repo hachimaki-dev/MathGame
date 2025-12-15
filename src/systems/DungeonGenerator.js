@@ -192,14 +192,69 @@ class DungeonGenerator {
                 const ox = room.x + Math.floor(Math.random() * room.w);
                 const oy = room.y + Math.floor(Math.random() * room.h);
 
-                // Keep center clear-ish? 
-                // Just map[oy][ox] = 0 (wall)
-                // But we need to make sure we don't block connectivity.
-                // Simple implementation: prevent obstacles near doors?
-                // For now, random placement.
                 this.map[oy][ox] = 0;
             }
         }
+    }
+
+    /**
+     * Generates dungeon data directly from a JSON room configuration
+     * @param {Object} roomConfig 
+     */
+    generateFromJSON(roomConfig) {
+        const layout = roomConfig.layout;
+        this.width = layout.width;
+        this.height = layout.height;
+        this.map = [];
+        this.rooms = []; // Static rooms might not use 'rooms' concept for corridors, but we can treat the whole thing as one room or parse regions.
+
+        // Initialize Map
+        if (layout.grid) {
+            // Use provided grid
+            // Deep copy to avoid mutating the static config if we modify it later
+            this.map = layout.grid.map(row => [...row]);
+        } else if (layout.fillType === 'floor_box') {
+            // Generate Box
+            for (let y = 0; y < this.height; y++) {
+                const row = [];
+                for (let x = 0; x < this.width; x++) {
+                    const padding = layout.padding || 1;
+                    if (x < padding || x >= this.width - padding || y < padding || y >= this.height - padding) {
+                        row.push(0); // Wall
+                    } else {
+                        row.push(1); // Floor
+                    }
+                }
+                this.map.push(row);
+            }
+        }
+
+        // Parse Standard Entities
+        let playerStart = { x: 1, y: 1 };
+
+        // Extract start pos from entities list for convenience
+        const startEntity = roomConfig.entities.find(e => e.type === 'player_start');
+        if (startEntity) {
+            playerStart = { x: startEntity.x, y: startEntity.y };
+        }
+
+        // Handle Obstacles defined in entities
+        roomConfig.entities.forEach(ent => {
+            if (ent.type === 'obstacle') {
+                if (ent.y < this.height && ent.x < this.width) {
+                    this.map[ent.y][ent.x] = 0; // Turn into wall/obstacle
+                }
+            }
+        });
+
+        return {
+            map: this.map,
+            rooms: [], // No procedural rooms
+            playerStart: playerStart,
+            width: this.width,
+            height: this.height,
+            staticEntities: roomConfig.entities // Pass this through for Manager to handle
+        };
     }
 }
 

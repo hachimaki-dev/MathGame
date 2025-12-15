@@ -2,6 +2,7 @@ import IsoPositionComponent from '../components/IsoPositionComponent.js';
 import NumberBlockComponent from '../components/NumberBlockComponent.js';
 import DungeonGenerator from '../systems/DungeonGenerator.js';
 import { MAP_TYPES } from './MapTypeConfig.js';
+import { STATIC_ROOMS } from '../data/StaticRooms.js'; // Import registry
 import FinishTileComponent from '../components/FinishTileComponent.js';
 
 export default class DungeonManager {
@@ -12,7 +13,15 @@ export default class DungeonManager {
         this.currentMapType = MAP_TYPES.BASIC_CAVE;
     }
 
-    generate(mapType = null, size = null) {
+    generate(mapType = null, size = null, staticRoomId = null) {
+        // CLEANUP: If existing entities exist, we should probably clear them outside or here?
+        // GameController handles basic cleanup, but let's be sure.
+
+        if (staticRoomId) {
+            this._generateStatic(staticRoomId);
+            return this.dungeonData;
+        }
+
         if (mapType) this.currentMapType = mapType;
 
         // Resize generator if needed
@@ -42,6 +51,38 @@ export default class DungeonManager {
         this.createFinishTile(this.dungeonData.playerStart);
 
         return this.dungeonData;
+    }
+
+    _generateStatic(roomId) {
+        const roomConfig = STATIC_ROOMS[roomId];
+        if (!roomConfig) {
+            console.error(`Status Room ID ${roomId} not found! Falling back to procedural.`);
+            return this.generate();
+        }
+
+        console.log(`Loading Static Room: ${roomConfig.meta.name}`);
+
+        // Use generator to parse JSON layout
+        this.dungeonData = this.dungeonGenerator.generateFromJSON(roomConfig);
+
+        // Render Floor Tiles
+        for (let y = 0; y < this.dungeonData.height; y++) {
+            for (let x = 0; x < this.dungeonData.width; x++) {
+                if (this.dungeonData.map[y][x] === 1) { // Floor
+                    const region = this._getRegionForStatic(x, y, roomConfig);
+                    const number = this._getRandomNumber(region); // allow optional region-based difficulty?
+
+                    const blockId = this.entityManager.createEntity();
+                    this.entityManager.addComponent(blockId, new IsoPositionComponent(x, y, 0));
+                    this.entityManager.addComponent(blockId, new NumberBlockComponent(number));
+                }
+            }
+        }
+    }
+
+    _getRegionForStatic(x, y, config) {
+        // Placeholder if we want specific numbers in specific areas of static map
+        return null;
     }
 
     createFinishTile(startPos) {
