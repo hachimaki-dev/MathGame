@@ -15,18 +15,41 @@ export default class CombatComponent {
         // === VISUALS ===
         this.hitShake = 0;
         this.flashTimer = 0;
+
+        // RO Style Feel
+        this.freezeTimer = 0; // Hit Stop
+        this.knockbackX = 0;
+        this.knockbackY = 0;
+        this.knockbackTimer = 0;
     }
 
     takeDamage(amount) {
         this.hp -= amount;
         this.hitShake = 0.5;
-        this.flashTimer = 0.2;
+        this.flashTimer = 0.2; // Flash White
+        this.freezeTimer = 0.1; // 100ms Freeze on Hit
         return this.hp <= 0;
     }
 
     update(dt) {
+        if (this.freezeTimer > 0) {
+            this.freezeTimer -= dt;
+            return false; // Paused
+        }
+
         if (this.hitShake > 0) this.hitShake -= dt;
         if (this.flashTimer > 0) this.flashTimer -= dt;
+
+        if (this.knockbackTimer > 0) {
+            this.knockbackTimer -= dt;
+            // Lerp back to 0
+            this.knockbackX *= 0.9;
+            this.knockbackY *= 0.9;
+            if (this.knockbackTimer <= 0) {
+                this.knockbackX = 0;
+                this.knockbackY = 0;
+            }
+        }
 
         if (this.active) {
             this.attackTimer += dt;

@@ -7,6 +7,8 @@
 
 import System from '../ecs/System.js';
 import { ISO_CONFIG, toScreen } from '../rendering/IsoRenderer.js';
+import EventBus from '../core/EventBus.js';
+import VisualEffects from '../ui/VisualEffects.js';
 
 export default class EnemyRenderer extends System {
     constructor(entityManager, canvasManager, isoRenderSystem) {
@@ -26,6 +28,88 @@ export default class EnemyRenderer extends System {
 
         // Debug mode
         this.debug = false;
+
+        // Listen for Hits
+        EventBus.on('combat:hit_visuals', this._handleHitVisuals.bind(this));
+        // Listen for Dice
+        EventBus.on('enemy:dice_roll', this._handleDiceRoll.bind(this));
+    }
+
+    _handleHitVisuals({ entityId, damage, isCritical }) {
+        const pos = this.entityManager.getComponent(entityId, 'IsoPosition');
+        if (!pos) return;
+
+        // Calculate Screen Coords
+        const coords = this.isoRenderSystem.gridToScreen(pos.gridX, pos.gridY, pos.gridZ || 0);
+        const screenX = coords.x + this.isoRenderSystem.cameraX;
+        const screenY = coords.y + this.isoRenderSystem.cameraY - 40; // Above head
+
+        // Floating Text
+        VisualEffects.createDamageFloatingText(screenX, screenY, damage, isCritical);
+
+        // Particles
+        VisualEffects.createHitParticles(screenX, screenY + 20); // Center of body
+    }
+
+    _handleDiceRoll({ entityId, number }) {
+        const pos = this.entityManager.getComponent(entityId, 'IsoPosition');
+        if (!pos) return;
+
+        const coords = this.isoRenderSystem.gridToScreen(pos.gridX, pos.gridY, pos.gridZ || 0);
+        const screenX = coords.x + this.isoRenderSystem.cameraX;
+        const screenY = coords.y + this.isoRenderSystem.cameraY - 80; // High above
+
+        // === PERSONA Q STYLE DICE ===
+        // 1. Create Element
+        const die = document.createElement('div');
+        die.textContent = number;
+        Object.assign(die.style, {
+            position: 'absolute',
+            left: `${screenX}px`,
+            top: `${screenY}px`,
+            fontSize: '40px',
+            fontFamily: 'Impact, sans-serif', // Bold Pop Art
+            fontWeight: '900',
+            color: '#00ffff', // Cyan
+            textShadow: '3px 3px 0px #ff0055, -2px -2px 0 #000', // Pink shadow + outline
+            zIndex: '5000',
+            pointerEvents: 'none',
+            transform: 'translate(-50%, -50%) scale(0)'
+        });
+        document.body.appendChild(die);
+
+        // 2. Animation Sequence (GSAP)
+        const tl = gsap.timeline({ onComplete: () => die.remove() });
+
+        // Phase 1: Spin & Scale Up (Appear)
+        tl.to(die, {
+            scale: 1.5,
+            rotation: 720,
+            duration: 0.6,
+            ease: "back.out(1.7)"
+        });
+
+        // Phase 2: "CUT IN" Impact (Scale Pulse)
+        tl.to(die, {
+            scale: 2.0,
+            duration: 0.1,
+            color: '#fff',
+            ease: "power1.in"
+        });
+        tl.to(die, {
+            scale: 1.2,
+            duration: 0.2,
+            color: '#00ffff',
+            ease: "elastic.out(1, 0.3)"
+        });
+
+        // Phase 3: Hold & Fade Up
+        tl.to(die, {
+            y: screenY - 50,
+            opacity: 0,
+            duration: 0.5,
+            delay: 0.5
+        });
     }
 
     update(dt) {
@@ -113,10 +197,9 @@ export default class EnemyRenderer extends System {
         // === FEET-GROUNDED ANCHORING ===
         // El sprite se centra horizontalmente en el tile
         // y se ancla verticalmente desde la BASE del tile isométrico
-        // (el punto más bajo del rombo)
-        // Incluir offsets de animación de movimiento
-        const offsetX = pos.offsetX || 0;
-        const offsetY = pos.offsetY || 0;
+        // Incluir offsets de animación de movimiento + KNOCKBACK
+        const offsetX = (pos.offsetX || 0) + (combat ? combat.knockbackX : 0);
+        const offsetY = (pos.offsetY || 0) + (combat ? combat.knockbackY : 0);
 
         const drawX = screenX - (squashedWidth / 2) + offsetX;
 

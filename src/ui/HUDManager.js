@@ -28,6 +28,10 @@ export default class HUDManager {
                     <span class="label">PUNTOS</span>
                     <span id="score" class="value">0</span>
                 </div>
+
+                <div class="health-container" id="player-health">
+                    <!-- Hearts will be injected here -->
+                </div>
                 
                 <div class="charge-container" style="display: flex; flex-direction: column; align-items: center; background: rgba(0,0,0,0.5); padding: 5px 15px; border-radius: 8px; border: 1px solid var(--neon-lime);">
                     <span class="label" style="font-size: 10px; color: var(--neon-cyan); letter-spacing: 1px;">CARGA (DAÑO)</span>
@@ -113,6 +117,9 @@ export default class HUDManager {
         const scoreEl = document.getElementById('score');
         if (scoreEl) scoreEl.textContent = math.score;
 
+        // Health
+        this._updateHealth();
+
         // CHARGE DISPLAY
         if (this.playerManager) {
             const chargeEl = document.getElementById('player-charge');
@@ -153,6 +160,37 @@ export default class HUDManager {
 
     refresh() {
         this.update();
+    }
+
+    _updateHealth() {
+        if (!this.playerManager) return;
+
+        // Need to access entity, then component
+        // PlayerManager has getPlayerId()
+        const playerId = this.playerManager.getPlayerId();
+        if (playerId === null) return;
+
+        const healthComp = this.entityManager.getComponent(playerId, 'PlayerHealth');
+        if (!healthComp) return;
+
+        const healthContainer = document.getElementById('player-health');
+        if (!healthContainer) return;
+
+        const currentHearts = healthComp.currentHearts;
+        const maxHearts = healthComp.maxHearts;
+
+        let html = '';
+        for (let i = 0; i < maxHearts; i++) {
+            if (i < currentHearts) {
+                html += '<div class="heart filled"></div>';
+            } else {
+                html += '<div class="heart"></div>';
+            }
+        }
+
+        if (healthContainer.innerHTML !== html) {
+            healthContainer.innerHTML = html;
+        }
     }
 
     _updateLevelTimer() {

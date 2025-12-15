@@ -1,7 +1,9 @@
 import IsoPositionComponent from '../components/IsoPositionComponent.js';
 import SpriteComponent from '../components/SpriteComponent.js';
 import RangeComponent from '../components/RangeComponent.js';
+
 import PlayerHealthComponent from '../components/PlayerHealthComponent.js';
+import InventoryComponent from '../components/InventoryComponent.js';
 
 // Player Sprite Definition
 const PLAYER_SPRITE = [
@@ -43,6 +45,9 @@ export default class PlayerManager {
 
         // Health
         this.entityManager.addComponent(this.playerId, new PlayerHealthComponent(3));
+
+        // Inventory (New)
+        this.entityManager.addComponent(this.playerId, new InventoryComponent(20));
 
         // Reset Charge
         this.accumulatedCharge = 0;

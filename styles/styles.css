@@ -960,3 +960,46 @@
     color: #fff;
     border-color: #fff;
 }
+/* HEALTH HEARTS */
+.health-container {
+    display: flex;
+    align-items: center;
+    margin-top: 5px;
+    padding-left: 5px;
+}
+
+.heart {
+    position: relative;
+    width: 20px;
+    height: 20px;
+    margin-right: 5px;
+    display: inline-block;
+}
+
+.heart:before,
+.heart:after {
+    position: absolute;
+    content: '';
+    left: 10px;
+    top: 0;
+    width: 10px;
+    height: 16px;
+    background: var(--neon-gray);
+    border-radius: 10px 10px 0 0;
+    transform: rotate(-45deg);
+    transform-origin: 0 100%;
+    transition: background 0.3s;
+}
+
+.heart:after {
+    left: 0;
+    transform: rotate(45deg);
+    transform-origin: 100% 100%;
+}
+
+.heart.filled:before,
+.heart.filled:after {
+    background: var(--neon-pink);
+    box-shadow: 0 0 5px var(--neon-pink);
+}
+

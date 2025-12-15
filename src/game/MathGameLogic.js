@@ -5,6 +5,7 @@ export default class MathGameLogic {
         this.entityManager = entityManager;
         this.mathEntityId = null;
         this.availableNumbersProvider = null;
+        this.disabledNumbers = new Set(); // CATERPILLAR Mechanic
     }
 
     /**
@@ -28,6 +29,21 @@ export default class MathGameLogic {
     generateNew() {
         const math = this.getMathComponent();
         if (math) math.generateNew();
+        this.clearDisabledNumbers();
+    }
+
+    // === DISABLED NUMBERS (WEB DICE) ===
+    disableNumber(n) {
+        this.disabledNumbers.clear();
+        this.disabledNumbers.add(n);
+    }
+
+    isNumberDisabled(n) {
+        return this.disabledNumbers.has(n);
+    }
+
+    clearDisabledNumbers() {
+        this.disabledNumbers.clear();
     }
 
     /**

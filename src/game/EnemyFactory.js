@@ -156,6 +156,10 @@ export default class EnemyFactory {
             case 'hourglass': return this._generateHourglassPixel(ctx);
             case 'void': return this._generateVoidPixel(ctx);
             case 'hydra': return this._generateHydraPixel(ctx);
+            // Cute Animals
+            case 'segmented': return this._generateSegmentedPixel(ctx);
+            case 'frog': return this._generateFrogPixel(ctx);
+            case 'fox': return this._generateFoxPixel(ctx);
 
             default: return this._generateBlobPixel(ctx);
         }
@@ -460,6 +464,142 @@ export default class EnemyFactory {
             // Necks
             if (y > headY && y < size * 0.7 && Math.abs(x - hx) < size * 0.05) return palette.primary;
         }
+
+        return null;
+    }
+
+    // === CUTE ANIMAL GENERATORS ===
+
+    _generateSegmentedPixel({ x, y, size, center, palette, frameIndex, animType }) {
+        // CATERPILLAR - Undulating balls
+        // Body is 3-4 segments depending on size
+        const segments = 3;
+        const wave = Math.sin(frameIndex * 0.5) * (size * 0.1); // Slow heavy undulation
+
+        let isBody = false;
+        let isHead = false;
+
+        // Iterate segments
+        for (let i = 0; i < segments; i++) {
+            const segX = center - (size * 0.3) + (i * size * 0.3);
+            const segY = center + Math.sin((i * 2) + frameIndex) * (size * 0.1) - (size * 0.1);
+
+            // Head is the last one (facing right usually, but let's assume head is rightmost for now)
+            const isThisHead = i === segments - 1;
+            const radius = isThisHead ? size * 0.22 : size * 0.18;
+
+            const dist = Math.sqrt((x - segX) ** 2 + (y - segY) ** 2);
+            if (dist < radius) {
+                isBody = true;
+                if (isThisHead) isHead = true;
+                // Palette swap for segments? No, used unified pastel.
+            }
+        }
+
+        if (!isBody) {
+            // Antennas on head
+            const headX = center + (size * 0.3); // Rough head pos
+            const headY = center - (size * 0.1);
+            if (Math.abs(x - headX) < size * 0.1 && y < headY && y > headY - size * 0.25) {
+                if (Math.abs(x - headX) > size * 0.05) return palette.highlight; // Forked
+            }
+            return null;
+        }
+
+        if (isHead) {
+            // Big cute eyes
+            const eyeY = center - (size * 0.15);
+            const eyeX = center + (size * 0.35); // Front of head
+            if (Math.abs(y - eyeY) < 1.5 && Math.abs(x - eyeX) < 1.5) return palette.eye;
+
+            // Blush?
+            if (Math.abs(y - (center)) < 1 && Math.abs(x - (eyeX - 1)) < 1) return palette.secondary;
+        }
+
+        return isHead ? palette.primary : palette.secondary;
+    }
+
+    _generateFrogPixel({ x, y, size, center, palette, breathe, animType, frameIndex }) {
+        // RANA - Squat body, big legs
+        const jumpY = animType === 'move' ? -Math.abs(Math.sin(frameIndex)) * (size * 0.2) : 0;
+        const bodyY = y - jumpY;
+
+        // Main Body (Wide Oval)
+        const dx = (x - center) * 1.0;
+        const dy = (bodyY - center) * 1.2; // Squashed vertically
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < size * 0.35 + breathe) {
+            // Belly
+            if (bodyY > center + size * 0.1) return palette.secondary;
+            return palette.primary;
+        }
+
+        // Eyes (Top of head)
+        const eyeY = center - size * 0.25 + jumpY;
+        const eyeXL = center - size * 0.15;
+        const eyeXR = center + size * 0.15;
+
+        // Eye Bulges
+        if (Math.sqrt((x - eyeXL) ** 2 + (y - eyeY) ** 2) < size * 0.12) return palette.primary;
+        if (Math.sqrt((x - eyeXR) ** 2 + (y - eyeY) ** 2) < size * 0.12) return palette.primary;
+
+        // Eye Pupils (Closed if jumping)
+        if (animType !== 'move') {
+            if (Math.sqrt((x - eyeXL) ** 2 + (y - eyeY) ** 2) < size * 0.05) return palette.eye;
+            if (Math.sqrt((x - eyeXR) ** 2 + (y - eyeY) ** 2) < size * 0.05) return palette.eye;
+        }
+
+        // Inflated Cheeks (Breathe)
+        if (breathe > 0.2 && bodyY > center) {
+            const cheekDist = Math.sqrt((x - center) ** 2 + (bodyY - (center + size * 0.1)) ** 2);
+            if (cheekDist < size * 0.4) return palette.highlight; // Bubbles/Cheeks
+        }
+
+        // Legs (simplified)
+        if (bodyY > center + size * 0.2 && Math.abs(x - center) > size * 0.3 && Math.abs(x - center) < size * 0.5) return palette.primary;
+
+        return null;
+    }
+
+    _generateFoxPixel({ x, y, size, center, palette, frameIndex, animType }) {
+        // ZORRO - Agile, pointy ears, big tail
+
+        // Body
+        const runOffset = animType === 'move' ? Math.sin(frameIndex) * 2 : 0;
+
+        // Head
+        const headX = center + (animType === 'move' ? 1 : 0);
+        const headY = center - size * 0.1 + (runOffset * 0.5);
+
+        // Head shape (Diamond-ish)
+        const headDist = Math.abs(x - headX) + Math.abs(y - headY);
+        if (headDist < size * 0.25) return palette.primary;
+
+        // Ears
+        const earY = headY - size * 0.25;
+        if (Math.abs(x - headX) > size * 0.1 && Math.abs(x - headX) < size * 0.25 && y > earY && y < headY) return palette.highlight; // Black ears
+
+        // Body
+        if (x < headX && x > headX - size * 0.4 && y > headY && y < headY + size * 0.3) return palette.primary;
+
+        // Tail (Bushy)
+        const tailX = headX - size * 0.45;
+        const tailY = headY + size * 0.1;
+        const tailWag = Math.sin(frameIndex * 2) * 2;
+        const tailDist = Math.sqrt((x - tailX) ** 2 + (y - (tailY + tailWag)) ** 2);
+
+        if (tailDist < size * 0.15) return palette.secondary; // White tip
+        if (tailDist < size * 0.25) return palette.primary;
+
+        // Legs
+        if (y > headY + 2 && (Math.abs(x - headX) < 2 || Math.abs(x - (headX - size * 0.3)) < 2)) {
+            // Legs moving
+            if ((y + frameIndex) % 4 < 2) return palette.highlight;
+        }
+
+        // Eyes
+        if (Math.abs(y - headY) < 1 && Math.abs(x - (headX + size * 0.1)) < 1) return palette.eye;
 
         return null;
     }

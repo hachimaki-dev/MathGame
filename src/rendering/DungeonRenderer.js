@@ -167,6 +167,23 @@ export default class DungeonRenderer {
             this.drawDangerBorder(ctx, danger.x, danger.y, danger.isAwake);
         }
 
+        // === RENDER INTERACTABLES (CHESTS) ===
+        // Note: Ideally this should be part of the depth sorting loop above, 
+        // but for MVP we can draw them on top of tiles, before overlays.
+        const interactables = this.entityManager.query('InteractableComponent', 'IsoPosition');
+        for (const id of interactables) {
+            const pos = this.entityManager.getComponent(id, 'IsoPosition');
+            const interactable = this.entityManager.getComponent(id, 'InteractableComponent');
+
+            if (pos && interactable && interactable.type === 'CHEST') {
+                const screenPos = this.isoRenderSystem.gridToScreen(pos.gridX, pos.gridY, 0);
+                const finalX = screenPos.x + this.isoRenderSystem.cameraX;
+                const finalY = screenPos.y + this.isoRenderSystem.cameraY;
+
+                this.drawChest(ctx, finalX, finalY);
+            }
+        }
+
         // Third Pass: Render Selection Overlays (Always on top)
         if (overlays.length > 0) {
             for (const overlay of overlays) {
@@ -287,5 +304,38 @@ export default class DungeonRenderer {
             ctx.closePath();
             ctx.stroke();
         }
+    }
+
+    drawWebOverlay(ctx, x, y) {
+        const gap = this.testEngine.getConfig('tileGap') || 2;
+        const halfW = 12 - gap;
+        const halfH = 6 - (gap / 2);
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+
+        // Web pattern (Cross hatch)
+        ctx.moveTo(x - halfW, y);
+        ctx.lineTo(x + halfW, y);
+        ctx.moveTo(x, y - halfH);
+        ctx.lineTo(x, y + halfH);
+        ctx.moveTo(x - halfW / 2, y - halfH / 2);
+        ctx.lineTo(x + halfW / 2, y + halfH / 2);
+        ctx.moveTo(x + halfW / 2, y - halfH / 2);
+        ctx.lineTo(x - halfW / 2, y + halfH / 2);
+
+        ctx.stroke();
+
+        // Silk "Goo" patches
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.arc(x - 4, y - 2, 2, 0, Math.PI * 2);
+        ctx.arc(x + 4, y + 2, 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
     }
 }

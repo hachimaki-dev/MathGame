@@ -15,12 +15,16 @@ import DifficultyManager from './DifficultyManager.js';
 import { MAP_TYPES } from './MapTypeConfig.js';
 import TeleportSystem from '../animation/TeleportSystem.js';
 import StompAttackSystem from '../animation/StompAttackSystem.js';
+import DungeonGenerator from '../systems/DungeonGenerator.js';
 import LevelTimerSystem from '../systems/LevelTimerSystem.js';
+import LootSystem from '../systems/LootSystem.js';
 import BombSystem from '../systems/BombSystem.js';
 import BlockSelectSystem from '../systems/BlockSelectSystem.js';
 import HUDManager from '../ui/HUDManager.js';
 import RadialDialController from '../ui/RadialDialController.js';
 import VisualEffects from '../ui/VisualEffects.js';
+import InventoryComponent from '../components/InventoryComponent.js';
+import InventoryUI from '../ui/InventoryUI.js';
 import MissionManager from './MissionManager.js';
 
 // Rendering
@@ -67,8 +71,12 @@ export default class GameController {
         this.game.addSystem(this.enemySystem);
         this.game.addSystem(this.isoRenderSystem);
 
+        // Loot System
+        this.lootSystem = new LootSystem(this.entityManager);
+
         // Subsystems
-        this.dungeonManager = new DungeonManager(this.entityManager);
+        this.dungeonGenerator = new DungeonGenerator(this.entityManager);
+        this.dungeonManager = new DungeonManager(this.entityManager, this.dungeonGenerator);
         this.playerManager = new PlayerManager(this.entityManager, this.testEngine);
         this.mathGameLogic = new MathGameLogic(this.entityManager);
         this.teleportSystem = new TeleportSystem(this.entityManager);
@@ -98,8 +106,9 @@ export default class GameController {
             () => this.nextLevel(),
             () => this.restartLevel()
         );
-
+        // Initialize UI
         this.bossSpawnerUI = new BossSpawnerUI(this);
+        this.inventoryUI = new InventoryUI(this);
 
         // Bomb System
         this.bombSystem = new BombSystem(this.entityManager);
@@ -287,7 +296,7 @@ export default class GameController {
         // Render Loop
         EventBus.on('game:render', (canvasManager) => {
             const ctx = canvasManager.ctx;
-            this.dungeonRenderer.render(ctx, this.playerManager);
+            this.dungeonRenderer.render(ctx, this.playerManager, this.mathGameLogic);
             this.playerRenderer.renderCursor(ctx, this.playerManager);
             this.rangeRenderer.render(ctx, this.playerManager);
             this.finishTileRenderer.render(ctx); // Render finish tile
@@ -404,6 +413,15 @@ export default class GameController {
                 this._handleWallBreak(entityId, x, y);
             }
         });
+
+        EventBus.on('enemy:web_trap', ({ number }) => {
+            console.log(`🕸️ Caterpillar Web Tramp on ${number}`);
+            this.mathGameLogic.disableNumber(number);
+            // Verify: Clear disabled at start of turn? 
+            // We should ensure it clears eventually, but for now this sets it.
+            // Force Render update to show webs
+            this.dungeonRenderer.render(this.game.canvas.ctx, this.playerManager);
+        });
     }
 
     _createVoidTrail(x, y) {
@@ -511,6 +529,14 @@ export default class GameController {
 
         // Abstract Input Handling
         if ((isNaN(tx) || isNaN(ty)) && typeof number === 'number') {
+
+            // === CHECK DISABLED (WEB DICE) ===
+            if (this.mathGameLogic.isNumberDisabled(number)) {
+                VisualEffects.showToast("¡Atrapado en seda!", "error");
+                SoundManager.play('blocked'); // Assuming sound exists or ignores
+                return;
+            }
+
             // === VALIDATE EQUATION ANSWER FIRST ===
             const math = this.mathGameLogic.getMathComponent();
 
@@ -714,10 +740,47 @@ export default class GameController {
         const charge = this.playerManager.accumulatedCharge;
 
         if (charge > 0) {
+            // === RO STYLE GAME FEEL ===
+
+            // 1. Hit Freeze (Both entities pause)
+            // Player pause handle via some global or just simple time delay in updates? 
+            // For now, let's just pause Enemy logic via Component.
+            combat.freezeTimer = 0.08; // 80ms Freeze
+
+            // 2. Knockback Calculation (Visual Only)
+            // Calculate direction from player to enemy
+            const pPos = this.playerManager.getPosition();
+            const ePos = this.entityManager.getComponent(enemyId, 'IsoPosition');
+            if (pPos && ePos) {
+                const dy = ePos.gridY - pPos.gridY;
+                const dx = ePos.gridX - pPos.gridX;
+                // Simple nudge in direction
+                combat.knockbackX = dx * 10;
+                combat.knockbackY = dy * 10;
+                combat.knockbackTimer = 0.2; // Return in 200ms
+            }
+
             // Deal Damage
             const dead = combat.takeDamage(charge);
 
-            VisualEffects.triggerShatterEffect();
+            // 3. Particles & Shake
+            // VisualEffects.triggerShatterEffect(); // Maybe too strong for every hit?
+            VisualEffects.createHitParticles(
+                // Need screen coords... rough approx or get from renderer?
+                // Hack: We don't have screen coords here easily without querying renderer.
+                // Let's dispatch event or use simple center screen if focused?
+                // Actually VisualEffects.createHitParticles needs screen X/Y. 
+                // We'll skip precise particles here or use a helper that projects.
+                // Let's emit an event that Renderer listens to if we want precision, 
+                // OR just assume camera is centered on player roughly?
+                // Let's use Floating Text logic which finds element? No element passed here.
+                // We'll emit event.
+            );
+
+            // Emit precise event for particles
+            EventBus.emit('combat:hit_visuals', { entityId, damage: charge, isCritical: charge > 5 });
+
+            // Stats Update
             EventBus.emit('combat:damage_dealt', { damage: charge, target: enemyId });
 
             // Consume Charge
@@ -736,7 +799,7 @@ export default class GameController {
 
                 this.entityManager.removeEntity(enemyId);
             } else {
-                VisualEffects.showToast(`Hit: ${charge}`, 'success');
+                // VisualEffects.showToast(`Hit: ${charge}`, 'success'); // Replaced by Floating Text
             }
 
             this.enemySystem.doTurn();

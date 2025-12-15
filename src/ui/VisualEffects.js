@@ -199,4 +199,71 @@ export default class VisualEffects {
             });
         }
     }
+    static createDamageFloatingText(x, y, amount, isCritical = false) {
+        const el = document.createElement('div');
+        el.textContent = amount;
+
+        const color = isCritical ? '#ff0000' : '#ffff00';
+        const fontSize = isCritical ? '24px' : '16px';
+        const stroke = isCritical ? '#fff' : '#000';
+
+        Object.assign(el.style, {
+            position: 'absolute',
+            left: `${x}px`,
+            top: `${y}px`,
+            color: color,
+            fontSize: fontSize,
+            fontWeight: 'bold',
+            fontFamily: 'monospace',
+            pointerEvents: 'none',
+            zIndex: 4000,
+            textShadow: `1px 1px 0 ${stroke}, -1px -1px 0 ${stroke}, 1px -1px 0 ${stroke}, -1px 1px 0 ${stroke}`,
+            transform: 'translate(-50%, -50%)'
+        });
+        document.body.appendChild(el);
+
+        // RO Style: Float up slowly, fade out
+        gsap.to(el, {
+            y: y - 40,
+            opacity: 0,
+            duration: 0.6,
+            ease: "power1.out",
+            onComplete: () => el.remove()
+        });
+
+        if (isCritical) {
+            gsap.fromTo(el, { scale: 1.5 }, { scale: 1, duration: 0.2, ease: "elastic.out(1, 0.3)" });
+        }
+    }
+
+    static createHitParticles(x, y) {
+        // Simple CROSS pattern
+        const count = 4;
+        for (let i = 0; i < count; i++) {
+            const el = document.createElement('div');
+            Object.assign(el.style, {
+                position: 'fixed',
+                left: `${x}px`,
+                top: `${y}px`,
+                width: '3px',
+                height: '3px',
+                backgroundColor: '#ffffff',
+                zIndex: 3500,
+                pointerEvents: 'none',
+                borderRadius: '50%'
+            });
+            document.body.appendChild(el);
+
+            const angle = (Math.PI * 2 / count) * i;
+            const dist = 15;
+
+            gsap.to(el, {
+                x: Math.cos(angle) * dist,
+                y: Math.sin(angle) * dist,
+                opacity: 0,
+                duration: 0.2,
+                onComplete: () => el.remove()
+            });
+        }
+    }
 }

@@ -270,6 +270,56 @@ export const ENEMY_TYPES = {
         speed: 0.8, aggroRange: 9, special: 'long_shot', animationSpeed: 0.25
     },
 
+    // === CUTE ANIMALS (Levels 1-5) ===
+
+    CATERPILLAR: { // Levels 1-2
+        id: 'CATERPILLAR',
+        name: 'Oruga Saltarina',
+        description: 'Tierno pero determinado. Se nueve linealmente.',
+        palette: {
+            primary: { r: 180, g: 255, b: 100 },   // Lime Green
+            secondary: { r: 255, g: 180, b: 200 }, // Pink Pastel (Segments)
+            highlight: { r: 220, g: 255, b: 180 }, // Pale Lime
+            eye: { r: 50, g: 50, b: 50 }           // Black/Dark Grey Cute Eyes
+        },
+        shape: 'segmented',
+        size: 16,
+        numberCount: { min: 2, max: 3 }, numberRange: { min: 1, max: 6 }, moveFrequency: 2,
+        speed: 0.5, aggroRange: 6, special: 'meander', animationSpeed: 0.15
+    },
+
+    FROG: { // Levels 2-4
+        id: 'FROG',
+        name: 'Rana Burbuja',
+        description: 'Salta lejos e infla sus cachetes.',
+        palette: {
+            primary: { r: 0, g: 255, b: 255 },     // Cyan
+            secondary: { r: 255, g: 255, b: 150 }, // Pastel Yellow (Belly)
+            highlight: { r: 200, g: 255, b: 255 }, // Pale Cyan
+            eye: { r: 0, g: 0, b: 0 }              // Black (Closed when jumping)
+        },
+        shape: 'frog',
+        size: 16,
+        numberCount: { min: 3, max: 4 }, numberRange: { min: 2, max: 8 }, moveFrequency: 2,
+        speed: 1.0, aggroRange: 7, special: 'long_jump', animationSpeed: 0.2
+    },
+
+    FOX: { // Levels 3-5
+        id: 'FOX',
+        name: 'Zorro Pixelado',
+        description: 'Astuto. Persigue diagonalmente.',
+        palette: {
+            primary: { r: 255, g: 140, b: 50 },    // Warm Orange
+            secondary: { r: 255, g: 255, b: 255 }, // White (Chest/Tail tip)
+            highlight: { r: 40, g: 40, b: 40 },    // Black (Ears/Paws)
+            eye: { r: 50, g: 255, b: 50 }          // Green Glint
+        },
+        shape: 'fox',
+        size: 16,
+        numberCount: { min: 4, max: 5 }, numberRange: { min: 3, max: 12 }, moveFrequency: 1,
+        speed: 1.2, aggroRange: 8, special: 'diagonal_chase', animationSpeed: 0.12
+    },
+
     // === BOSSES (20x20) ===
 
     JUGGERNAUT: {
@@ -349,16 +399,32 @@ export function getRandomEnemyType() {
  * Obtiene un tipo basado en la dificultad del nivel
  */
 export function getEnemyTypeByDifficulty(difficulty) {
-    if (difficulty <= 1) return ENEMY_TYPES.SLIME;
-    if (difficulty <= 2) return Math.random() > 0.5 ? ENEMY_TYPES.SLIME : ENEMY_TYPES.IMP;
-    if (difficulty <= 3) return Math.random() > 0.5 ? ENEMY_TYPES.IMP : ENEMY_TYPES.GOLEM;
-    if (difficulty <= 4) {
+    if (difficulty <= 1) return Math.random() > 0.4 ? ENEMY_TYPES.CATERPILLAR : ENEMY_TYPES.SLIME;
+    if (difficulty <= 2) {
         const roll = Math.random();
-        if (roll < 0.3) return ENEMY_TYPES.GOLEM;
-        if (roll < 0.6) return ENEMY_TYPES.PHANTOM;
+        if (roll < 0.4) return ENEMY_TYPES.CATERPILLAR;
+        if (roll < 0.7) return ENEMY_TYPES.FROG;
+        return ENEMY_TYPES.SLIME;
+    }
+    if (difficulty <= 3) {
+        const roll = Math.random();
+        if (roll < 0.3) return ENEMY_TYPES.FROG;
+        if (roll < 0.6) return ENEMY_TYPES.FOX;
         return ENEMY_TYPES.IMP;
     }
-    // Dificultad 5+
+    if (difficulty <= 4) {
+        const roll = Math.random();
+        if (roll < 0.3) return ENEMY_TYPES.FOX;
+        if (roll < 0.6) return ENEMY_TYPES.FROG;
+        return ENEMY_TYPES.GOLEM;
+    }
+    if (difficulty <= 5) {
+        const roll = Math.random();
+        if (roll < 0.3) return ENEMY_TYPES.FOX;
+        if (roll < 0.6) return ENEMY_TYPES.PHANTOM;
+        return ENEMY_TYPES.SHIELD;
+    }
+    // Dificultad 6+
     return getRandomEnemyType();
 }
 
