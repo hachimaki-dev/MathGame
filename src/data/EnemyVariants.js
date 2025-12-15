@@ -5,6 +5,125 @@
  */
 
 export const ENEMY_TYPES = {
+    // === 5 FINAL ENEMIES (Prefijo *) ===
+    // Estos son los enemigos finales del juego con HP y daño balanceados
+
+    '*SPARK': {
+        id: '*SPARK',
+        name: '*Spark',
+        description: 'Chispa básica. Débil pero rápida.',
+        palette: {
+            primary: { r: 255, g: 255, b: 100 },   // Bright Yellow
+            secondary: { r: 255, g: 200, b: 50 },  // Gold
+            highlight: { r: 255, g: 255, b: 200 }, // Pale Yellow
+            eye: { r: 0, g: 0, b: 0 }              // Black
+        },
+        shape: 'blob',
+        size: 16,
+        hp: 5,
+        attackDamage: 1,
+        numberCount: { min: 1, max: 2 },
+        numberRange: { min: 1, max: 5 },
+        moveFrequency: 1,
+        speed: 1.3,
+        aggroRange: 5,
+        special: null,
+        animationSpeed: 0.12
+    },
+
+    '*NIBBLER': {
+        id: '*NIBBLER',
+        name: '*Nibbler',
+        description: 'Gusanito curioso. Se mueve con cautela.',
+        palette: {
+            primary: { r: 180, g: 255, b: 100 },   // Lime Green
+            secondary: { r: 255, g: 180, b: 200 }, // Pink segments
+            highlight: { r: 220, g: 255, b: 180 }, // Pale Lime
+            eye: { r: 50, g: 50, b: 50 }           // Dark Grey
+        },
+        shape: 'segmented',
+        size: 16,
+        hp: 8,
+        attackDamage: 1,
+        numberCount: { min: 2, max: 3 },
+        numberRange: { min: 2, max: 6 },
+        moveFrequency: 2,
+        speed: 0.8,
+        aggroRange: 6,
+        special: null,
+        animationSpeed: 0.18
+    },
+
+    '*BOUNCER': {
+        id: '*BOUNCER',
+        name: '*Bouncer',
+        description: 'Rana saltarina. Ataca con impulso.',
+        palette: {
+            primary: { r: 0, g: 200, b: 255 },     // Cyan
+            secondary: { r: 255, g: 255, b: 150 }, // Yellow Belly
+            highlight: { r: 200, g: 255, b: 255 }, // Pale Cyan
+            eye: { r: 20, g: 20, b: 20 }           // Near Black
+        },
+        shape: 'frog',
+        size: 16,
+        hp: 10,
+        attackDamage: 2,
+        numberCount: { min: 2, max: 4 },
+        numberRange: { min: 3, max: 8 },
+        moveFrequency: 2,
+        speed: 0.6,
+        aggroRange: 7,
+        special: 'long_jump',
+        animationSpeed: 0.2
+    },
+
+    '*LURKER': {
+        id: '*LURKER',
+        name: '*Lurker',
+        description: 'Sombra acechante. Ataca desde lejos.',
+        palette: {
+            primary: { r: 80, g: 0, b: 120 },      // Deep Purple
+            secondary: { r: 40, g: 0, b: 60 },     // Dark Purple
+            highlight: { r: 200, g: 100, b: 255 }, // Bright Purple
+            eye: { r: 255, g: 50, b: 100 }         // Red-Pink
+        },
+        shape: 'pointed',
+        size: 16,
+        hp: 15,
+        attackDamage: 2,
+        numberCount: { min: 3, max: 5 },
+        numberRange: { min: 4, max: 12 },
+        moveFrequency: 2,
+        speed: 0.9,
+        aggroRange: 8,
+        special: 'long_shot',
+        animationSpeed: 0.15
+    },
+
+    '*CHOMPER': {
+        id: '*CHOMPER',
+        name: '*Chomper',
+        description: 'Depredador agresivo. Persigue sin descanso.',
+        palette: {
+            primary: { r: 255, g: 100, b: 50 },    // Orange-Red
+            secondary: { r: 255, g: 255, b: 240 }, // White (Teeth/Belly)
+            highlight: { r: 50, g: 50, b: 50 },    // Black (Details)
+            eye: { r: 50, g: 255, b: 50 }          // Green Glint
+        },
+        shape: 'fox',
+        size: 16,
+        hp: 20,
+        attackDamage: 3,
+        numberCount: { min: 4, max: 6 },
+        numberRange: { min: 5, max: 15 },
+        moveFrequency: 1,
+        speed: 1.1,
+        aggroRange: 9,
+        special: 'diagonal_chase',
+        animationSpeed: 0.1
+    },
+
+    // === ORIGINAL ENEMIES ===
     SLIME: {
         id: 'SLIME',
         name: 'Slime',

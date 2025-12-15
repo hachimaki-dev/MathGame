@@ -29,8 +29,11 @@ export default class HUDManager {
                     <span id="score" class="value">0</span>
                 </div>
 
-                <div class="health-container" id="player-health">
-                    <!-- Hearts will be injected here -->
+                <div class="hp-container" id="player-health">
+                    <div class="hp-bar-outer">
+                        <div class="hp-bar-fill" id="hp-bar-fill"></div>
+                    </div>
+                    <span class="hp-text" id="hp-text">5/5</span>
                 </div>
                 
                 <div class="charge-container" style="display: flex; flex-direction: column; align-items: center; background: rgba(0,0,0,0.5); padding: 5px 15px; border-radius: 8px; border: 1px solid var(--neon-lime);">
@@ -165,31 +168,35 @@ export default class HUDManager {
     _updateHealth() {
         if (!this.playerManager) return;
 
-        // Need to access entity, then component
-        // PlayerManager has getPlayerId()
         const playerId = this.playerManager.getPlayerId();
         if (playerId === null) return;
 
         const healthComp = this.entityManager.getComponent(playerId, 'PlayerHealth');
         if (!healthComp) return;
 
-        const healthContainer = document.getElementById('player-health');
-        if (!healthContainer) return;
+        const currentHP = healthComp.currentHP;
+        const maxHP = healthComp.maxHP;
+        const percentage = (currentHP / maxHP) * 100;
 
-        const currentHearts = healthComp.currentHearts;
-        const maxHearts = healthComp.maxHearts;
+        // Update bar fill
+        const barFill = document.getElementById('hp-bar-fill');
+        if (barFill) {
+            barFill.style.width = `${percentage}%`;
 
-        let html = '';
-        for (let i = 0; i < maxHearts; i++) {
-            if (i < currentHearts) {
-                html += '<div class="heart filled"></div>';
+            // Color based on HP percentage
+            if (percentage > 60) {
+                barFill.style.background = 'linear-gradient(90deg, #00ff88, #00ffcc)';
+            } else if (percentage > 30) {
+                barFill.style.background = 'linear-gradient(90deg, #ffcc00, #ff9900)';
             } else {
-                html += '<div class="heart"></div>';
+                barFill.style.background = 'linear-gradient(90deg, #ff4444, #ff0055)';
             }
         }
 
-        if (healthContainer.innerHTML !== html) {
-            healthContainer.innerHTML = html;
+        // Update text
+        const hpText = document.getElementById('hp-text');
+        if (hpText) {
+            hpText.textContent = `${currentHP}/${maxHP}`;
         }
     }
 

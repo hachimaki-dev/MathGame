@@ -42,6 +42,12 @@ export default class EnemyFactory {
         const combatComp = new CombatComponent();
         combatComp.headNumbers = this._generateCombatNumbers(variant, difficulty);
         combatComp.targetNumbers = [...combatComp.headNumbers];
+
+        // Apply HP and damage from variant (new fields)
+        combatComp.hp = variant.hp ?? 20;
+        combatComp.maxHp = variant.hp ?? 20;
+        combatComp.attackDamage = variant.attackDamage ?? 1;
+
         this.entityManager.addComponent(id, combatComp);
 
         // 3. Position Component

@@ -357,11 +357,8 @@ export default class GameController {
         EventBus.on('player:damage', ({ amount, source, type }) => {
             console.log(`💔 Player takes ${amount} damage from ${type}!`);
 
-            // Apply Damage to Health Component
-            const actualDamage = 1; // Standardize to 1 heart per hit for now? Or use amount.
-            // Let's use 1 for standard hits, amount if we want numeric HP. 
-            // User asked for "Mario Odyssey" style -> Hearts = Hits.
-            const heartsLost = this.playerManager.takeDamage(1);
+            // Apply Damage to Health Component (use actual amount from enemy)
+            const damageTaken = this.playerManager.takeDamage(amount);
 
             document.body.classList.remove('shake-screen');
             void document.body.offsetWidth;
@@ -375,13 +372,40 @@ export default class GameController {
                 flash.classList.add('flash');
                 setTimeout(() => { flash.style.backgroundColor = ''; }, 300);
             }
-            VisualEffects.showToast(`-${heartsLost} ❤`, 'error');
+            VisualEffects.showToast(`-${damageTaken} HP`, 'error');
             this.hudManager.refresh();
 
             // Check Death
             if (this.playerManager.isDead()) {
                 this._handleGameOver();
             }
+        });
+
+        // === HP GROWTH EVENT ===
+        EventBus.on('player:hp_growth', ({ newMax }) => {
+            console.log(`💚 HP GROWTH EVENT! New Max: ${newMax}`);
+
+            // Trigger HP container animation
+            const hpContainer = document.getElementById('player-health');
+            if (hpContainer) {
+                hpContainer.classList.remove('growing');
+                void hpContainer.offsetWidth;
+                hpContainer.classList.add('growing');
+                setTimeout(() => hpContainer.classList.remove('growing'), 500);
+            }
+
+            // Flash green
+            const flash = document.getElementById('flash-overlay');
+            if (flash) {
+                flash.style.backgroundColor = 'rgba(0, 255, 136, 0.3)';
+                flash.classList.remove('flash');
+                void flash.offsetWidth;
+                flash.classList.add('flash');
+                setTimeout(() => { flash.style.backgroundColor = ''; }, 300);
+            }
+
+            VisualEffects.showToast(`💚 +HP MAX! ${newMax}`, 'success');
+            this.hudManager.refresh();
         });
 
         EventBus.on('combat:enemy_attack', ({ enemyId, damage }) => {
@@ -659,13 +683,20 @@ export default class GameController {
         // === STOMP ATTACK CHECK ===
         const stompResult = this._checkStompTarget(targetPos);
         if (stompResult) {
-            const damage = numberVal * stompResult.multiplier;
+            // Damage = tile value (numberVal) * multiplier (2x for critical stomp)
+            const baseDamage = numberVal;
+            const damage = baseDamage * stompResult.multiplier;
+
             this.stompAttackSystem.triggerStomp(
                 stompResult.enemyId,
                 damage,
                 stompResult.isCritical,
                 targetPos
             );
+
+            // Consume the tile value from charge (attack uses what you collected)
+            this.playerManager.consumeCharge(baseDamage);
+            console.log(`⚔️ Stomp attack! Damage: ${damage} (${baseDamage} x ${stompResult.multiplier})`);
         }
 
         // Track bonus status (declared outside try for scope visibility)

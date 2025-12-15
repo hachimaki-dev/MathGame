@@ -1,9 +1,9 @@
 import IsoPositionComponent from '../components/IsoPositionComponent.js';
 import SpriteComponent from '../components/SpriteComponent.js';
 import RangeComponent from '../components/RangeComponent.js';
-
 import PlayerHealthComponent from '../components/PlayerHealthComponent.js';
 import InventoryComponent from '../components/InventoryComponent.js';
+import EventBus from '../core/EventBus.js';
 
 // Player Sprite Definition
 const PLAYER_SPRITE = [
@@ -31,6 +31,7 @@ export default class PlayerManager {
 
         // === MANA EATER STATE ===
         this.accumulatedCharge = 0;
+        this.totalTilesConsumedValue = 0; // For HP growth formula
     }
 
     createPlayer(startPos) {
@@ -43,8 +44,8 @@ export default class PlayerManager {
             this.testEngine.getConfig('rangePattern')
         ));
 
-        // Health
-        this.entityManager.addComponent(this.playerId, new PlayerHealthComponent(3));
+        // Health (Base HP = 5)
+        this.entityManager.addComponent(this.playerId, new PlayerHealthComponent(5));
 
         // Inventory (New)
         this.entityManager.addComponent(this.playerId, new InventoryComponent(20));
@@ -59,8 +60,27 @@ export default class PlayerManager {
     // === MANA ACTIONS ===
     addCharge(amount) {
         this.accumulatedCharge += amount;
-        console.log(`⚡ Charge: ${this.accumulatedCharge}`);
-        // TODO: Emit event for UI
+        this.totalTilesConsumedValue += amount;
+        console.log(`⚡ Charge: ${this.accumulatedCharge} | Total Consumed: ${this.totalTilesConsumedValue}`);
+
+        // Check HP growth
+        const health = this.entityManager.getComponent(this.playerId, 'PlayerHealth');
+        if (health && health.updateMaxHP(this.totalTilesConsumedValue)) {
+            EventBus.emit('player:hp_growth', { newMax: health.maxHP });
+            console.log(`💚 HP GROWTH! New Max: ${health.maxHP}`);
+        }
+    }
+
+    /**
+     * Consume partial charge (for attacking)
+     * @param {number} amount - Amount to consume
+     * @returns {number} Actual amount consumed
+     */
+    consumeCharge(amount) {
+        const consumed = Math.min(this.accumulatedCharge, amount);
+        this.accumulatedCharge -= consumed;
+        console.log(`🔋 Consumed ${consumed} charge. Remaining: ${this.accumulatedCharge}`);
+        return consumed;
     }
 
     resetCharge() {
@@ -79,14 +99,21 @@ export default class PlayerManager {
 
     isDead() {
         const health = this.entityManager.getComponent(this.playerId, 'PlayerHealth');
-        return health && health.currentHearts <= 0;
+        return health && health.isDead();
     }
 
     resetState(startPos) {
         this.accumulatedCharge = 0;
+        this.totalTilesConsumedValue = 0;
+
         const pos = this.entityManager.getComponent(this.playerId, 'IsoPosition');
         if (pos) {
             pos.setPosition(startPos.x, startPos.y, 0);
+        }
+
+        const health = this.entityManager.getComponent(this.playerId, 'PlayerHealth');
+        if (health) {
+            health.reset();
         }
     }
 

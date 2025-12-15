@@ -131,6 +131,60 @@
     margin-left: 5px;
 }
 
+/* === HP BAR SYSTEM === */
+.hp-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(0, 0, 0, 0.6);
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.hp-bar-outer {
+    width: 80px;
+    height: 12px;
+    background: rgba(0, 0, 0, 0.8);
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    overflow: hidden;
+    position: relative;
+}
+
+.hp-bar-fill {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #00ff88, #00ffcc);
+    border-radius: 6px;
+    transition: width 0.3s ease-out, background 0.3s ease;
+    box-shadow: 0 0 8px rgba(0, 255, 136, 0.5);
+}
+
+.hp-text {
+    font-family: 'Impact', sans-serif;
+    font-size: 14px;
+    color: #fff;
+    text-shadow: 1px 1px 2px #000;
+    min-width: 35px;
+    text-align: center;
+}
+
+/* HP Growth Animation */
+@keyframes hpGrowPulse {
+    0% { transform: scale(1); filter: brightness(1); }
+    50% { transform: scale(1.15); filter: brightness(1.5); }
+    100% { transform: scale(1); filter: brightness(1); }
+}
+
+.hp-container.growing {
+    animation: hpGrowPulse 0.5s ease-out;
+}
+
+.hp-container.growing .hp-bar-fill {
+    box-shadow: 0 0 20px rgba(0, 255, 136, 0.8);
+}
+
 .timer-container {
     width: 200px;
     height: 10px;
